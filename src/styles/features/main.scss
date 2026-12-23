@@ -14,6 +14,7 @@
 // ─── 3. SYSTEM COMPONENTS ──────────────────────────────────────────
 @use "../features/AppWindow";           
 @use "./Dock";
+@use "./DesktopTools";
 @use "./ControlCenter/ControlCenter";
 @use "./ControlCenter/Sliders";
 @use "./MobileNotSupported/main";
@@ -55,7 +56,7 @@ body {
   @include dark-theme;
 }
 
-body.light-theme {
+html.light-theme body {
   background: $light-color-bg-body;
   @include light-theme;
 }
@@ -67,7 +68,8 @@ body.light-theme {
 .desktop {
   width: 100vw;
   height: 100vh;
-  overflow: hidden;
+  // Keep scrollIntoView inside apps from shifting the entire workspace.
+  overflow: clip;
   position: relative;
   background-size: cover;
   background-position: center;
@@ -134,4 +136,32 @@ body.light-theme {
   &:active {
     cursor: se-resize;
   }
+}
+
+.desktop :is(button, [role="button"], input, textarea, select, [role="tab"]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.desktop .dock__item:focus-visible {
+  border-radius: 24%;
+  box-shadow: 0 0 0 4px var(--window-bg);
+}
+.desktop :is(.menuBar__item, .menu-clock > button, .spotlight-trigger, .menuBar__controlCenterBtn):focus-visible {
+  outline-offset: -2px;
+}
+.desktop :is(.menuBar__item, .menu-clock > button, .spotlight-trigger, .menuBar__controlCenterBtn):active {
+  background: var(--control-pressed);
+}
+
+@mixin reduced-desktop {
+  .desktop, .desktop *, .desktop *::before, .desktop *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+  .dock__art { transform: none !important; }
+}
+html.reduce-motion { @include reduced-desktop; }
+@media (prefers-reduced-motion: reduce) {
+  @include reduced-desktop;
 }

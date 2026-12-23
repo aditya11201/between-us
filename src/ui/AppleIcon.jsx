@@ -1,11 +1,18 @@
 import React from 'react';
 
-export default function AppleIcon() {
+export default function AppleIcon({ size = 18 }) {
+  // Apple platforms ship the logo glyph in the system typeface.
+  if (/Mac|iPhone|iPad/.test(globalThis.navigator?.platform || "")) {
+    return <span aria-hidden="true" style={{
+      display: "grid", placeItems: "center", width: size, height: size,
+      font: `400 ${size}px/1 -apple-system, BlinkMacSystemFont, sans-serif`,
+    }}></span>;
+  }
   return (
   <svg
     viewBox="0 0 24 24"
-    width="18"
-    height="18"
+    width={size}
+    height={size} aria-hidden="true"
     style={{ display: "block" }}
     fill="currentColor"
   >

@@ -196,6 +196,43 @@ export function getRecentlyAdded(catalog, limit = catalog.length) {
   return ranked.slice(0, Math.max(0, limit));
 }
 
+export function getRecentAlbums(songs) {
+  const recent = getRecentlyAdded(songs);
+  const newest = album => Math.min(...album.songs.map(song => recent.indexOf(song)));
+  return groupAlbums(songs).sort((a, b) => newest(a) - newest(b));
+}
+
+function songSeconds(song) {
+  return String(song.duration ?? "").split(":").reduce((total, part) => total * 60 + (Number(part) || 0), 0);
+}
+
+export function sortBy(items, value, descending = false) {
+  const order = descending ? -1 : 1;
+  return [...items].sort((a, b) => {
+    const x = value(a), y = value(b);
+    return order * (typeof x === "number" ? x - y : x.localeCompare(y));
+  });
+}
+
+// Songs without audio stay last in both directions.
+export function sortSongs(songs, key, descending) {
+  const sorted = sortBy(songs, key === "time" ? songSeconds : song => song[key] ?? "", descending);
+  return [...sorted.filter(isPlayable), ...sorted.filter(song => !isPlayable(song))];
+}
+
+const count = (number, unit) => `${number} ${unit}${number === 1 ? "" : "s"}`;
+
+export const countSongs = songs => count(songs.length, "song");
+
+export function describeSongs(songs) {
+  const seconds = songs.reduce((total, song) => total + songSeconds(song), 0);
+  if (!seconds) return countSongs(songs);
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  const time = [[Math.floor(minutes / 60), "hour"], [minutes % 60, "minute"]]
+    .filter(([number]) => number).map(([number, unit]) => count(number, unit)).join(" ");
+  return `${countSongs(songs)}, ${time}`;
+}
+
 function makePlaylistId() {
   return `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -208,6 +245,13 @@ function normalizePlaylistName(name, playlists, excludeId = null) {
   );
   if (duplicate) throw new Error("Playlist name already exists");
   return trimmed;
+}
+
+export function freePlaylistName(playlists) {
+  const taken = new Set(playlists.map(playlist => playlist.name.toLowerCase()));
+  let name = "New Playlist";
+  for (let number = 2; taken.has(name.toLowerCase()); number++) name = `New Playlist ${number}`;
+  return name;
 }
 
 export function createPlaylist(playlists, name) {
@@ -283,4 +327,25 @@ export function serializePlaylists(playlists) {
 export function getPlaylistSongs(playlist, catalog) {
   if (!playlist || !Array.isArray(playlist.songIds)) return [];
   return playlist.songIds.map((id) => catalog.find((song) => song.id === id)).filter(Boolean);
+}
+
+export function shuffleQueue(songs, activeId, random = Math.random) {
+  const current = songs.find(song => song.id === activeId);
+  const rest = songs.filter(song => song !== current);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return current ? [current, ...rest] : rest;
+}
+
+// Each catalog ID occupies one position. Re-queueing moves it to the requested slot.
+export function editQueue(songs, activeId, action, song) {
+  if (action === "clear") return songs.slice(0, songs.findIndex(item => item.id === activeId) + 1);
+  if (song.id === activeId) return songs;
+  const rest = songs.filter(item => item.id !== song.id);
+  if (action === "remove") return rest;
+  const next = rest.findIndex(item => item.id === activeId) + 1;
+  rest.splice(action === "next" ? next : rest.length, 0, song);
+  return rest;
 }

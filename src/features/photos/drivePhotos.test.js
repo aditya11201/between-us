@@ -40,6 +40,17 @@ test("prefers EXIF capture time over Drive creation time", () => {
   assert.equal(photo.takenAt, "2024-02-01T00:00:00.000Z");
 });
 
+test("keeps the capture time as a camera writes it, and the upload time beside it", () => {
+  const file = { id: "A", name: "sample-01.jpg", mimeType: "image/jpeg", createdTime: "2026-06-01T00:00:00.000Z" };
+  const [exif] = mapDriveFiles([{ ...file, imageMediaMetadata: { time: "2026:05:14 10:20:30" } }], "root", "Drive Photos");
+  assert.equal(exif.takenAt, "2026-05-14T10:20:30.000Z");
+  assert.equal(exif.capturedAt, "2026-05-14T10:20:30.000Z");
+  assert.equal(exif.uploadedAt, "2026-06-01T00:00:00.000Z");
+  const [broken] = mapDriveFiles([{ ...file, imageMediaMetadata: { time: "0000:00:00 00:00:00" } }], "root", "Drive Photos");
+  assert.equal(broken.capturedAt, null);
+  assert.equal(broken.takenAt, "2026-06-01T00:00:00.000Z");
+});
+
 test("falls back to Drive creation time when EXIF capture time is missing", () => {
   const [photo] = mapDriveFiles(
     [{
@@ -228,4 +239,31 @@ test("fetchDrivePhotos reads favorites.json alongside folder listing", async () 
   assert.equal(result.favoritesFileId, "JSON_1");
 
   setDriveConfigForTests(null);
+});
+
+test("Drive follows folder pages, deduplicates repeated IDs and retains same-name files", async t => {
+  const { setDriveConfigForTests } = await import("./driveConfig.js");
+  setDriveConfigForTests({ folderId: "ROOT", apiKey: "test" });
+  t.after(() => setDriveConfigForTests(null));
+  const image = id => ({ id, name: "demo.jpg", mimeType: "image/jpeg" });
+  const result = await fetchDrivePhotos(makeFetchStub([
+    [url => url.includes("pageToken=next"), { files: [image("a"), image("b")] }],
+    [url => url.includes("ROOT"), { files: [{ id: "sub", name: "Album", mimeType: "application/vnd.google-apps.folder" }] }],
+    [url => url.includes("sub"), { files: [image("a")], nextPageToken: "next" }],
+  ]));
+  assert.deepEqual(result.photos.map(photo => photo.driveFileId), ["a", "b"]);
+  assert.equal(new Set(result.photos.map(photo => photo.id)).size, 2);
+});
+
+test("Drive fails on a repeated token and can recover to an empty album", async t => {
+  const { setDriveConfigForTests } = await import("./driveConfig.js");
+  setDriveConfigForTests({ folderId: "ROOT", apiKey: "test" });
+  t.after(() => setDriveConfigForTests(null));
+  await assert.rejects(fetchDrivePhotos(makeFetchStub([
+    [() => true, { files: [], nextPageToken: "loop" }],
+  ])), /Repeated Drive page token/);
+  await assert.rejects(fetchDrivePhotos(async () => ({ ok: false, status: 503 })), /503/);
+  const result = await fetchDrivePhotos(makeFetchStub([[() => true, { files: [] }]]));
+  assert.deepEqual(result.photos, []);
+  assert.deepEqual(result.sections[0].photos, []);
 });

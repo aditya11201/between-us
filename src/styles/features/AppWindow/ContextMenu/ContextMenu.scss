@@ -1,34 +1,23 @@
-/* =========================================================
-   CONTEXT MENU — DARK THEME (DEFAULT) & BASE STYLES
-========================================================= */
-
-:root {
-  --context-bg: rgba(30, 30, 30, 0.65);
-  --context-border: rgba(255, 255, 255, 0.18);
-  --context-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 0 1px rgba(0, 0, 0, 0.6);
-  --context-text: #ffffff;
-  --context-hover-bg: #0060df; // Синий акцент macOS
-  --context-hover-text: #ffffff;
-  --context-shortcut: rgba(255, 255, 255, 0.5);
-  --context-divider: rgba(255, 255, 255, 0.12);
-  --context-arrow: rgba(255, 255, 255, 0.5);
-}
-
 .context-menu {
   position: fixed;
   z-index: 100000;
-  min-width: 240px; 
-  padding: 6px; 
-  background: var(--context-bg);
-  backdrop-filter: blur(50px) saturate(200%);
-  -webkit-backdrop-filter: blur(50px) saturate(200%);
-  border: 1px solid var(--context-border);
-  border-radius: 10px; 
-  box-shadow: var(--context-shadow);
-  animation: contextFade 0.15s cubic-bezier(0.2, 0.8, 0.2, 1);
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--context-text);
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(224px, 100vw - 12px);
+  max-width: calc(100vw - 12px);
+  max-height: calc(100vh - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  background: var(--glass-sheen), var(--glass-tint);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  box-shadow: var(--glass-shadow);
+  animation: contextFade 110ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  font: 400 13px/16px var(--system-font-family);
+  color: var(--panel-ink);
   user-select: none;
   transition: background-color 0.2s ease, border-color 0.2s ease;
 
@@ -36,8 +25,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 4px 10px;
-    border-radius: 5px; 
+    padding: 5px 10px;
+    text-align: left;
+    border-radius: 10px;
     cursor: default; 
     transition: none; 
     margin-bottom: 1px;
@@ -46,13 +36,14 @@
       margin-bottom: 0;
     }
 
-    &:not(.context-menu__item--disabled):hover {
-      background: var(--context-hover-bg);
-      color: var(--context-hover-text);
+    &:enabled:focus {
+      outline: none;
+      background: #0666dc;
+      color: #fff;
 
       .context-menu__shortcut,
       .context-menu__arrow {
-        color: var(--context-hover-text);
+        color: #fff;
         opacity: 1;
       }
     }
@@ -61,26 +52,42 @@
   &__label {
     flex: 1;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     letter-spacing: -0.01em;
   }
 
   &__shortcut {
     font-size: 13px;
-    color: var(--context-shortcut);
+    color: var(--panel-secondary);
     margin-left: 32px;
-    letter-spacing: 1.5px; 
+    letter-spacing: normal;
   }
 
   &__arrow {
     width: 12px;
     height: 12px;
     margin-left: 12px;
-    color: var(--context-arrow);
+    color: var(--panel-secondary);
+  }
+
+  // The label stays the first child, because typing a letter searches there.
+  &__check {
+    order: -1;
+    width: 12px;
+    height: 12px;
+    margin: 0 5px 0 -5px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   &__divider {
     height: 1px;
-    background: var(--context-divider);
+    background: var(--panel-ink);
+    opacity: .14;
     margin: 6px 4px; 
   }
 
@@ -104,22 +111,12 @@
   }
 }
 
-/* =========================================================
-   CONTEXT MENU — LIGHT THEME
-========================================================= */
-
-.light-theme {
-  --context-bg: rgba(255, 255, 255, 0.85);
-  --context-border: rgba(0, 0, 0, 0.15);
-  --context-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 0 1px rgba(0, 0, 0, 0.15);
-  --context-text: rgba(0, 0, 0, 0.85);
-  
-  // При наведении в светлой теме macOS используется тот же синий цвет, 
-  // а текст становится белым
-  --context-hover-bg: #0060df; 
-  --context-hover-text: #ffffff; 
-  
-  --context-shortcut: rgba(0, 0, 0, 0.4);
-  --context-divider: rgba(0, 0, 0, 0.1);
-  --context-arrow: rgba(0, 0, 0, 0.4);
+button.context-menu__item {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
 }
+
+html.reduce-motion .context-menu { animation: none; transition: none; }

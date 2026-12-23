@@ -275,7 +275,7 @@ test("public openApp centers and caps windows to the current viewport", async ()
         width: state.windows[0].width,
         height: state.windows[0].height,
       },
-      { x: 230, y: 99, width: 980, height: 650 },
+      { x: 120, y: 64, width: 1200, height: 720 },
     );
 
     await act(async () => currentManager.closeWindow("photos"));
@@ -563,4 +563,107 @@ test("opening Music behind maximized Terminal keeps Terminal focused on top with
     delete browserWindow.innerWidth;
     delete browserWindow.innerHeight;
   }
+});
+
+test("close and minimize fall back by visible z-order and ignore stale focus", async () => {
+  await renderWindowManager();
+  await act(async () => {
+    currentManager.openApp("finder");
+    currentManager.openApp("preview:a");
+    currentManager.openApp("preview:b");
+    currentManager.focusWindow("finder");
+    currentManager.minimizeWindow("finder");
+    currentManager.focusWindow("finder");
+  });
+  assert.equal(currentManager.activeWin, "preview:b");
+  await act(async () => currentManager.closeWindow("preview:b"));
+  assert.equal(currentManager.activeWin, "preview:a");
+  await act(async () => currentManager.minimizeWindow("preview:a"));
+  assert.equal(currentManager.activeWin, null);
+  await act(async () => currentManager.openApp("finder"));
+  assert.equal(currentManager.activeWin, "finder");
+  assert.deepEqual(currentManager.openApps, ["finder", "preview:a"]);
+});
+
+test("rapid zoom toggles restore a moved and resized window even at the top left", async () => {
+  await renderWindowManager();
+  const rect = { x: 0, y: 28, width: 700, height: 460 };
+  await act(async () => {
+    currentManager.openApp("notes");
+    currentManager.updateWindowRect("notes", rect);
+    currentManager.maximizeWindow("notes");
+  });
+  assert.equal(currentManager.windows[0].width, window.innerWidth);
+  await act(async () => {
+    currentManager.maximizeWindow("notes");
+    currentManager.maximizeWindow("notes");
+    currentManager.maximizeWindow("notes");
+  });
+  for (const [key, value] of Object.entries(rect)) assert.equal(currentManager.windows[0][key], value);
+});
+
+test("viewport fitting preserves preferred geometry and updates zoom without losing focus", async () => {
+  const original = { width: window.innerWidth, height: window.innerHeight };
+  const resize = async (width, height) => act(async () => {
+    window.happyDOM.setViewport({ width, height });
+    window.dispatchEvent(new Event("resize"));
+  });
+  try {
+    await resize(1440, 900);
+    await renderWindowManager();
+    await act(async () => {
+      currentManager.openApp("mail");
+      currentManager.openApp("photos");
+      currentManager.maximizeWindow("photos");
+    });
+    const initial = currentManager.windows;
+    for (const width of [1024, 900]) {
+      await resize(width, 660);
+      for (const win of currentManager.windows) {
+        assert.ok(win.x >= 0 && win.x + win.width <= width);
+        assert.ok(win.y >= 28 && win.y + win.height <= 660);
+      }
+      assert.equal(currentManager.windows[1].width, width);
+      assert.equal(currentManager.activeWin, "photos");
+    }
+    await resize(1440, 900);
+    assert.deepEqual(currentManager.windows, initial);
+  } finally {
+    await resize(original.width, original.height);
+  }
+});
+
+test("Center moves fixed and normal windows inside the work area without changing size", async () => {
+  await renderWindowManager();
+  for (const id of ["calculator", "notes"]) {
+    await act(async () => {
+      currentManager.openApp(id);
+      currentManager.updateWindowRect(id, { x: 0, y: 28 });
+    });
+    const before = currentManager.windows.find(w => w.id === id);
+    await act(async () => currentManager.layoutWindow(id, "center"));
+    const centered = currentManager.windows.find(w => w.id === id);
+    assert.equal(centered.width, before.width);
+    assert.equal(centered.height, before.height);
+    assert.equal(centered.x, Math.round((window.innerWidth - before.width) / 2));
+    assert.equal(centered.y, Math.round((window.innerHeight - currentManager.dockSpace + 28 - before.height) / 2));
+    assert.equal(centered.isMaximized, false);
+  }
+});
+
+test("corner tiles respect the Dock and return to the original rectangle after switching sides", async () => {
+  await renderWindowManager();
+  await act(async () => currentManager.openApp("terminal"));
+  const original = currentManager.windows[0];
+  for (const side of ["top-left", "bottom-right"]) {
+    await act(async () => currentManager.layoutWindow("terminal", side));
+    const win = currentManager.windows[0];
+    assert.equal(win.width, Math.floor(window.innerWidth / 2));
+    assert.equal(win.height, Math.floor((window.innerHeight - currentManager.dockSpace - 28) / 2));
+    assert.equal(win.x, side === "top-left" ? 0 : window.innerWidth - win.width);
+    assert.equal(win.y, side === "top-left" ? 28 : window.innerHeight - currentManager.dockSpace - win.height);
+  }
+  await act(async () => currentManager.layoutWindow("terminal", null));
+  const restored = currentManager.windows[0];
+  for (const key of ["x", "y", "width", "height"]) assert.equal(restored[key], original[key]);
 });

@@ -1,9 +1,15 @@
-import React, { useCallback } from "react";
+import React, { useCallback, useLayoutEffect, useRef } from "react";
 import { AssetIcon } from "@/ui";
 import { APP_ICONS } from "@/assets/paths";
 
 export default function AboutThisMac({ onClose }) {
-  // Закрытие по клику вне окна
+  const dialog = useRef(null);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
   const handleBackdropClick = useCallback((e) => {
     if (e.target === e.currentTarget) {
       onClose(); 
@@ -11,11 +17,11 @@ export default function AboutThisMac({ onClose }) {
   }, [onClose]);
 
   return (
-    <div className="about-mac-backdrop" onClick={handleBackdropClick}>
+    <dialog ref={dialog} aria-label="About This Mac" onCancel={onClose} className="about-mac-backdrop" onClick={handleBackdropClick}>
       <div className="about-mac-window">
         <div className="about-mac-titlebar">
           <div className="about-mac-traffic">
-            <div className="tl tl-close" onClick={onClose} />
+            <button type="button" aria-label="Close About This Mac" className="tl tl-close" onClick={onClose} />
             <div className="tl tl-min" />
             <div className="tl tl-max" />
           </div>
@@ -63,12 +69,12 @@ export default function AboutThisMac({ onClose }) {
             </div>
 
             <div className="about-mac-actions">
-              <button className="about-mac-btn">More Info...</button>
-              <button className="about-mac-btn">Service</button>
+              <button disabled className="about-mac-btn">More Info...</button>
+              <button disabled className="about-mac-btn">Service</button>
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

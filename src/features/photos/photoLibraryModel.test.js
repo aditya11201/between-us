@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildFavoritePhotos, mergePhotoLibrary, withVirtualFavorites, withVirtualMediaViews } from "./photoLibraryModel.js";
+import { mergePhotoLibrary } from "./photoLibraryModel.js";
+import { listPhotos } from "./photosViewModel.js";
 
 test("mergePhotoLibrary merges same-id Drive sections without duplicating photos", () => {
   const local = {
@@ -30,39 +31,24 @@ test("mergePhotoLibrary handles empty drive result", () => {
   assert.deepEqual(merged.sections, local.sections);
 });
 
-test("withVirtualFavorites shows liked album photos in Favorites without copying them", () => {
-  const sections = [
-    { id: "travel", label: "Travel", photos: [{ id: "travel/japan.png" }, { id: "travel/bali.jpg" }] },
-    { id: "favorites", label: "Favorites", photos: [{ id: "favorites/sunset.webp" }] },
-  ];
+const photo = (id, more) => ({ id, name: id.split("/")[1], ...more });
+const ids = photos => photos.map(({ id }) => id);
 
-  const next = withVirtualFavorites(sections, new Set(["travel/japan.png"]));
+test("Favorites shows liked album photos without moving them", () => {
+  const travel = [photo("travel/bali.jpg"), photo("travel/japan.png")];
+  const sunset = photo("favorites/sunset.webp");
+  const sections = [{ id: "travel", label: "Travel", photos: travel }, { id: "favorites", label: "Favorites", photos: [sunset] }];
 
-  assert.deepEqual(next.find((s) => s.id === "travel").photos.map((p) => p.id), ["travel/japan.png", "travel/bali.jpg"]);
-  assert.deepEqual(next.find((s) => s.id === "favorites").photos.map((p) => p.id), ["travel/japan.png", "favorites/sunset.webp"]);
-  assert.deepEqual(buildFavoritePhotos(sections, new Set(["travel/japan.png", "travel/japan.png"])).map((p) => p.id), ["travel/japan.png"]);
+  const lists = listPhotos([...travel, sunset], sections, new Set(["travel/japan.png", "favorites/sunset.webp"]));
+
+  assert.deepEqual(ids(lists.favorites), ["travel/japan.png", "favorites/sunset.webp"]);
+  assert.deepEqual(ids(lists.albums[0].photos), ["travel/bali.jpg", "travel/japan.png"]);
 });
 
-test("withVirtualFavorites includes favorites.json ids even without a local like", () => {
-  const sections = [
-    { id: "travel", label: "Travel", photos: [{ id: "drive:travel/bali.jpg" }, { id: "travel/plain.jpg" }] },
-  ];
+test("Videos collects videos across albums without moving them", () => {
+  const travel = [photo("travel/b.jpg", { mediaType: "image" }), photo("travel/clip.mp4", { mediaType: "video" })];
+  const lists = listPhotos(travel, [{ id: "travel", label: "Travel", photos: travel }], new Set());
 
-  const next = withVirtualFavorites(sections, new Set(["drive:travel/bali.jpg"]));
-
-  assert.deepEqual(next.find((s) => s.id === "favorites").photos.map((p) => p.id), ["drive:travel/bali.jpg"]);
-  assert.deepEqual(next.find((s) => s.id === "travel").photos.map((p) => p.id), ["drive:travel/bali.jpg", "travel/plain.jpg"]);
-});
-
-test("withVirtualMediaViews collects videos across albums without moving them", () => {
-  const sections = [
-    { id: "favorites", label: "Favorites", photos: [{ id: "favorites/a.jpg", mediaType: "image" }] },
-    { id: "travel", label: "Travel", photos: [{ id: "drive:travel/clip.mp4", mediaType: "video" }, { id: "travel/b.jpg", mediaType: "image" }] },
-  ];
-
-  const next = withVirtualMediaViews(withVirtualFavorites(sections, new Set()));
-
-  assert.deepEqual(next.map((s) => s.id), ["favorites", "videos", "travel"]);
-  assert.deepEqual(next.find((s) => s.id === "videos").photos.map((p) => p.id), ["drive:travel/clip.mp4"]);
-  assert.deepEqual(next.find((s) => s.id === "travel").photos.map((p) => p.id), ["drive:travel/clip.mp4", "travel/b.jpg"]);
+  assert.deepEqual(ids(lists.videos), ["travel/clip.mp4"]);
+  assert.deepEqual(ids(lists.albums[0].photos), ["travel/b.jpg", "travel/clip.mp4"]);
 });

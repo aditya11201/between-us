@@ -467,7 +467,7 @@ test("Terminal does not expose any manual cat-story or bonus command", async () 
 
   const input = container.querySelector(".terminal-interactive-input");
   const setInputValue = Object.getOwnPropertyDescriptor(
-    browserWindow.HTMLInputElement.prototype,
+    Object.getPrototypeOf(input),
     "value",
   ).set;
 
@@ -1162,7 +1162,8 @@ test("MusicContent sets volume to 0.4, unmutes, and starts at 0 on bonus-play-fr
 
   const audio = bridgeRef.getAudioElement();
   const slider = container.querySelector(".music-volume-slider");
-  const muteBtn = container.querySelector('button[aria-label="Mute"], button[aria-label="Unmute"]');
+  await dom.click(container.querySelector('button[aria-label="Volume"]'));
+  const muteBtn = container.querySelector('button[aria-label="Mute"]');
   assert.ok(audio);
   assert.ok(slider);
   assert.ok(muteBtn);
@@ -1935,7 +1936,7 @@ test("Unmounting a non-surprise Terminal CLI session preserves lyricFx armed by 
 
   const input = container.querySelector(".terminal-interactive-input");
   const setInputValue = Object.getOwnPropertyDescriptor(
-    browserWindow.HTMLInputElement.prototype,
+    Object.getPrototypeOf(input),
     "value",
   ).set;
 

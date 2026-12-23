@@ -6,16 +6,14 @@
   display: flex;
   flex-direction: column;
   height: 100%;
-  @include glass-dark(rgba(30, 30, 34, 0.85), 40px, 0.08, true);
-  border-radius: 12px;
+  background: rgb(12 12 15 / 78%);
   overflow: hidden;
-  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5);
   font-family: "SF Mono", "Fira Code", "Cascadia Code", "Consolas", monospace;
 }
 
 /* ——— ЗАГОЛОВОК (TRAFFIC LIGHTS) ——— */
 .terminal-window-header {
-  height: 38px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -57,11 +55,13 @@
 .terminal-window-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  max-width: calc(100% - 160px);
+  white-space: nowrap;
+  overflow: hidden;
   font-family: var(--system-font-family);
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.6);
-  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+  font-weight: 600;
   pointer-events: none;
 }
 
@@ -73,111 +73,106 @@
 /* ——— ТЕЛО ТЕРМИНАЛА ——— */
 .terminal-window-body {
   flex: 1;
-  overflow-y: auto;
-  padding: 12px 14px;
-  font-family: "SF Mono", "Fira Code", "Cascadia Code", "Consolas", monospace;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px 7px;
+  background: #1e1e1e;
+  color: #f2f2f2;
+  font: 13px/16px Menlo, Monaco, var(--monospace-font-family);
+  font-variant-ligatures: none;
+  cursor: text;
+  * { font: inherit; }
+  ::selection { background: #3964a3; color: white; }
 }
 
-
-.terminal-history-area {
-  flex: 1;
-  font-size: 13px;
+.terminal-history-area, .terminal-history-area * {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .terminal-output-line {
-  line-height: 1.65;
+  white-space: pre-wrap;
   word-break: break-all;
+  min-height: 16px;
 }
 
-/* ——— ПРОМПТ ——— */
-.prompt-user { color: #32d74b; font-weight: 600; }
-.prompt-divider { color: #48484a; }
-.prompt-host { color: #0a84ff; }
-.prompt-sign { color: #636366; }
-.prompt-text { color: #ffffff; }
-
-/* ——— ЗОНА ВВОДА ——— */
 .terminal-input-wrapper {
-  display: flex;
-  align-items: center;
-  margin-top: 6px;
-  gap: 4px;
-  font-size: 13px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.terminal-prompt {
+  position: absolute;
+  pointer-events: none;
+  white-space: pre;
+}
+
+.terminal-mirror,
+.terminal-interactive-input {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  text-indent: var(--prompt-width);
+  padding: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .terminal-interactive-input {
-  flex: 1;
   background: transparent;
+  color: inherit;
   border: none;
-  outline: none;
-  color: #f2f2f7;
-  font-family: inherit;
-  font-size: inherit;
-  padding: 0;
-  margin: 0;
-  caret-color: #f2f2f7;
+  border-radius: 0;
+  resize: none;
+  overflow: hidden;
+  caret-color: transparent;
+  appearance: none;
+  .desktop .terminal-window-body &:focus-visible { outline: none; }
 }
 
+// The mirror wraps with the textarea and supplies its height and cursor position.
+.terminal-mirror {
+  pointer-events: none;
+  color: transparent;
+  user-select: none;
+}
 
-/* =========================================================
-   LIGHT THEME
-========================================================= */
+.terminal-caret {
+  position: absolute;
+  width: 1ch;
+  height: 16px;
+  &--end {
+    position: static;
+    display: inline-block;
+    vertical-align: top;
+  }
+  background: #bbb;
+  mix-blend-mode: difference;
+  .terminal-interactive-input:not(:focus) + .terminal-mirror & {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px #bbb;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html:not(.reduce-motion) .terminal-interactive-input:focus + .terminal-mirror & {
+      animation: terminal-blink 1.1s steps(1) infinite;
+    }
+  }
+}
+
+@keyframes terminal-blink {
+  50% { opacity: .18; }
+}
 
 .light-theme {
-  .terminal-container {
-    background: rgba(245, 245, 247, 0.92);
-    box-shadow: 0 25px 60px rgba(0, 0, 0, 0.25);
-  }
-
-  .terminal-window-header {
-    background: rgba(0, 0, 0, 0.05);
-    border-bottom-color: rgba(0, 0, 0, 0.08);
-  }
-
-  .terminal-window-title {
-    color: rgba(0, 0, 0, 0.6);
-  }
-
-  .terminal-header-icon {
-    opacity: 0.5;
-  }
-
-  .terminal-window-body {
-    color: #333333;
-    background: transparent;
-  }
-}
-    
-  
-
-  .terminal-history-area {
-    color: rgba(0, 0, 0, 0.85);
-  }
-
-  /* Prompt colors for light theme */
-  .prompt-user { color: #0a84ff; font-weight: 600; }
-  .prompt-divider { color: #8e8e93; }
-  .prompt-host { color: #34c759; }
-  .prompt-sign { color: #8e8e93; }
-  .prompt-text { color: rgba(0, 0, 0, 0.9); }
-
-  .terminal-interactive-input {
-    color: rgba(0, 0, 0, 0.95);
-    caret-color: rgba(0, 0, 0, 0.95);
-  }
-
-
-/* =========================================================
-   DARK THEME
-========================================================= */
-
-.dark-theme {
-  .terminal-interactive-input {
-    color: white;
-  }
-  .terminal-output-line {
-    color: white;
-  }
+  .terminal-container { background: #eee; }
+  .terminal-window-header { border-bottom-color: #0002; background: #00000005; }
+  .terminal-window-title { color: #222; }
+  .terminal-window-body { color: #171717; background: #fff; }
 }
 
 .terminal-container--stage {

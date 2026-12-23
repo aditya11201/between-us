@@ -8,6 +8,7 @@ export const Desktop = memo(function Desktop({
   wallpaper, 
   onContextMenu,
   isLocked = false,
+  reduceMotion = false,
 }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const { brightness } = useDisplaySettings();
@@ -67,7 +68,7 @@ export const Desktop = memo(function Desktop({
         style={{ opacity: 1 - brightness / 100 }}
         aria-hidden="true"
       />
-      <RainOverlay />
+      <RainOverlay reduceMotion={reduceMotion} />
       {children}
     </div>
   );
@@ -77,6 +78,7 @@ export const Desktop = memo(function Desktop({
   return (
     prevProps.wallpaper === nextProps.wallpaper &&
     prevProps.children === nextProps.children &&
+    prevProps.reduceMotion === nextProps.reduceMotion &&
     prevProps.isLocked === nextProps.isLocked
   );
 });

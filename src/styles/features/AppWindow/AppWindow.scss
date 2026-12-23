@@ -1,41 +1,20 @@
-@use "../../base/variables" as *;
-
 .app-window {
-  transform: translateZ(0);
+  transform-origin: center;
   backface-visibility: hidden;
-  perspective: 1000px;
-  
-  // ✅ Оптимизация композитинга
-  &--dragging {
-    opacity: 0.98;
-    
-    * {
-      pointer-events: none !important;
-      user-select: none !important;
-    }
-  }
-  
-  &--resizing {
-    * {
-      pointer-events: none !important;
-      cursor: default !important;
-    }
+  // Keep the anchored edge stationary while position and size change together.
+  --layout-motion: 230ms cubic-bezier(.2,.8,.3,1);
+  transition: transform var(--layout-motion), width var(--layout-motion),
+    height var(--layout-motion), opacity 150ms ease, box-shadow 140ms ease;
+
+  &--minimized {
+    transition: transform 240ms cubic-bezier(.42,0,.65,1),
+      opacity 135ms 105ms ease-in, visibility 0s 240ms;
   }
 
-  &:not(.app-window--dragging):not(.app-window--resizing) {
-    transition: transform 0.08s $easing-ease-out;
+  &--dragging, &--resizing {
+    transition: none;
+    * { pointer-events: none !important; user-select: none !important; }
   }
-  
-  &--inactive {
-    .app-window__content {
-      contain: strict;
-    }
-  }
-  
-  &--minimized {
-    display: none;
-  }
-  
 }
 
 .app-window__title-bar {
@@ -67,16 +46,105 @@
     }
     
     &--close {
-      background: $tl-close;
+      background: #ff5f57;
     }
     
     &--minimize {
-      background: $tl-min;
+      background: #ffbd2e;
     }
     
     &--zoom {
-      background: $tl-zoom;
+      background: #28c840;
     }
   }
 }
 
+.resize-handle {
+  touch-action: none;
+  contain: strict;
+
+  &:active {
+    cursor: se-resize;
+  }
+}
+
+.app-window {
+  outline: none;
+
+  &:is(.app-window--active, .app-window--inactive) {
+    border-radius: 20px;
+  }
+
+  &:is([data-window-id="calculator"], [data-window-id="music"], [data-window-id="photos"]) {
+    border-radius: 26px;
+  }
+
+  :is([class$="traffic-lights"]:not(.photos-preview__traffic-lights), .sf__tl-group, .photos-window-header__lights) {
+    > button:is([class*="--close"], [class*="--minimize"], [class*="--zoom"], [class*="--maximize"], .traffic-light--disabled) {
+      position: relative;
+      width: 14px;
+      height: 14px;
+      flex: none;
+      padding: 0;
+      border-radius: 50%;
+      cursor: default;
+      transition: background-color 120ms, filter 100ms;
+
+      &:active { filter: brightness(.75); }
+      &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+      > svg { display: none; }
+      &::before, &::after { content: none; }
+    }
+
+    &:is(:hover, :has(:focus-visible)) > button:enabled:is([class*="--close"], [class*="--minimize"], [class*="--zoom"], [class*="--maximize"]) {
+      &::after {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font: 700 12px/1 var(--system-font-family);
+        color: #281808bf;
+        opacity: 1;
+        transform: none;
+        background: none;
+        width: auto;
+        height: auto;
+      }
+      &[class*="--close"]::after { content: "×"; }
+      &[class*="--minimize"]::after { content: "−"; }
+      &:is([class*="--zoom"], [class*="--maximize"])::after { content: "⤢"; }
+    }
+  }
+
+  &--inactive :is([class$="traffic-lights"]:not(.photos-preview__traffic-lights), .sf__tl-group, .photos-window-header__lights):not(:hover) > button:is([class*="--close"], [class*="--minimize"], [class*="--zoom"], [class*="--maximize"], .traffic-light--disabled) {
+    background: var(--inactive-control);
+    box-shadow: none;
+  }
+}
+
+.window-edge {
+  position: absolute;
+  z-index: 998;
+  width: 6px;
+  height: 6px;
+  &.edge-n, &.edge-s { inset-inline: 15px; width: auto; cursor: ns-resize; }
+  &.edge-e, &.edge-w { inset-block: 15px; height: auto; cursor: ew-resize; }
+  &.edge-n { top: 0; }
+  &.edge-s { bottom: 0; }
+  &.edge-e { right: 0; }
+  &.edge-w { left: 0; }
+  &.edge-nw, &.edge-ne, &.edge-sw { width: 15px; height: 15px; cursor: nesw-resize; }
+  &.edge-nw { left: 0; top: 0; cursor: nwse-resize; }
+  &.edge-ne { right: 0; top: 0; }
+  &.edge-sw { left: 0; bottom: 0; }
+}
+
+// Scale independently so dragging and minimizing keep their own transform.
+@keyframes window-open {
+  from { scale: .95; opacity: 0; }
+  to { scale: 1; opacity: 1; }
+}
+
+.app-window {
+  animation: window-open 180ms cubic-bezier(.18,.82,.28,1);
+}

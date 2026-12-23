@@ -9,6 +9,7 @@ export const ToggleSwitch = ({ label, description, checked, onChange }) => (
     <label className="toggle">
       <input
         type="checkbox"
+        aria-label={label}
         className="toggle__input"
         checked={checked}
         onChange={onChange}

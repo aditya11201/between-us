@@ -1,3 +1,5 @@
+import { CommandLine, prompt } from "./CommandLine";
+import { APPS } from "@/core/constants/apps";
 import React, { useState, useEffect, useRef, useContext } from "react";
 import { WindowContext } from "@/windows";
 import { MUSIC_CATALOG } from "@/features/music/musicCatalog.js";
@@ -60,19 +62,21 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
     armLyricFx,
     disarmLyricFx,
   } = useMusicPlayer();
-  const handleZoom = onMaximize || onZoom;
+  function handleZoom(event) {
+    (onMaximize || onZoom)?.(event);
+    inputRef.current?.focus({ preventScroll: true });
+  }
 
-  const [history, setHistory] = useState([
-    { type: "output", text: `\x1b[33mLast login:\x1b[0m ${new Date().toDateString()} on ttys001` },
-    { type: "output", text: "" },
-    { type: "output", text: '\x1b[32mWelcome to Between Us terminal!\x1b[0m' },
+  const [history, setHistory] = useState(() => [
+    { type: "output", text: "Last login: " + new Date().toString().slice(0, 24) + " on ttys001" },
     { type: "output", text: 'Type "help" for available commands.' },
-    { type: "output", text: "" },
   ]);
 
   const [input, setInput] = useState("");
   const [cmdHistory, setCmdHistory] = useState([]);
-  const [cmdIdx, setCmdIdx] = useState(-1);
+  const historyIndex = useRef(-1);
+  const draft = useRef("");
+  const [dimensions, setDimensions] = useState("");
   const [matrixInterval, setMatrixInterval] = useState(null);
   const [stage, setStage] = useState("terminal");
   const [syncSessionActive, setSyncSessionActive] = useState(false);
@@ -84,11 +88,9 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
   });
   const [hasPlayedInSession, setHasPlayedInSession] = useState(false);
 
-  const [gitLogLines, setGitLogLines] = useState([]);
-  const [gitLogLoading, setGitLogLoading] = useState(true);
-  const [gitLogError, setGitLogError] = useState(null);
+  const [gitLogRequested, setGitLogRequested] = useState(false);
 
-  const bottomRef = useRef(null);
+  const bodyRef = useRef(null);
   const inputRef = useRef(null);
   const matrixIntervalRef = useRef(null);
   const lastRunIdRef = useRef(null);
@@ -101,10 +103,24 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
   syncSessionActiveRef.current = syncSessionActive;
   disarmLyricFxRef.current = disarmLyricFx;
 
-  // Авто-скролл
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView?.({ behavior: "smooth" });
-  }, [history]);
+  React.useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body && !window.getSelection?.()?.toString()) body.scrollTop = body.scrollHeight;
+  }, [history, stage]);
+
+  React.useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body || typeof ResizeObserver === "undefined") return;
+    const label = body.querySelector(".terminal-prompt");
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      const cell = label.offsetWidth / prompt.length;
+      if (!cell) return;
+      const rows = Math.floor(contentRect.height / parseFloat(getComputedStyle(label).lineHeight));
+      setDimensions(Math.floor(contentRect.width / cell) + "×" + rows);
+    });
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [stage]);
 
   useEffect(() => {
     return () => {
@@ -128,6 +144,7 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
     const runKey = `${payload.action}:${payload.runId ?? `__${payload.action}__`}`;
     if (lastRunIdRef.current === runKey) return undefined;
     lastRunIdRef.current = runKey;
+    historyIndex.current = -1;
 
     const shouldSync = payload.action === "anniversary-gift" && Boolean(payload.syncWithMusic);
     const targetSongId = payload.songId || BONUS_SONG_ID;
@@ -359,8 +376,14 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
     };
   }, [isSyncedGiftStage, isSyncedSongActive, getAudioElement, isPlaying]);
 
-  // Fetch Git log
+  // Fetch only after an explicit git log command.
   useEffect(() => {
+    if (!gitLogRequested) return;
+    function showLog(lines) {
+      if (controller.signal.aborted) return;
+      setHistory(prev => [...prev, ...lines.map(text => ({ type: "output", text }))]);
+      setGitLogRequested(false);
+    }
     const controller = new AbortController();
     async function fetchGitLog() {
       try {
@@ -383,25 +406,22 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
             "",
           ];
         });
-        setGitLogLines(lines.length ? lines : ["No commits found."]);
+        showLog(lines.length ? lines : ["No commits found."]);
       } catch (error) {
-        if (error.name !== "AbortError") {
-          setGitLogError(error.message);
-          setGitLogLines([]);
-        }
-      } finally {
-        setGitLogLoading(false);
+        showLog([`error: ${error.message}`]);
       }
     }
     fetchGitLog();
     return () => controller.abort();
-  }, []);
+  }, [gitLogRequested]);
 
   // ─── ХЕЛПЕРЫ ДЛЯ КОМАНД ──────────────────────────────────────────
 
   const openAppHelper = (appName) => {
-    const appId = String(appName ?? "").toLowerCase();
-    if (["finder", "settings", "notes", "terminal", "music", "safari"].includes(appId) && openApp) {
+    const name = appName.replace(/\.app$/i, "").toLowerCase();
+    const appId = APPS.find(app => app.id === name || app.name.toLowerCase() === name ||
+      (app.id === "settings" && name === "system settings"))?.id;
+    if (appId && openApp) {
       openApp(appId);
       return `Opening ${appName}...`;
     } else {
@@ -432,7 +452,8 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
           "  cat         – print file contents",
           "  neofetch    – system info with ASCII art",
           "  clear       – clear the terminal",
-          "  open <app>  – open an application (e.g., open finder)",
+          "  open <app>  – open a Between Us application",
+          "                " + APPS.map(app => app.id).join(", "),
           "  git log     – repository commit history",
           "  history     – show command history",
           "  fortune     – show a random quote",
@@ -481,7 +502,11 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
     }
 
     if (cmd === "date") return { clear: false, lines: [new Date().toString()] };
-    if (cmd === "echo") return { clear: false, lines: [joinArgs || ""] };
+    if (cmd === "echo") {
+      const text = raw.slice(cmd.length).trim();
+      const quoted = text.match(/^"([^"]*)"$|^'([^']*)'$/);
+      return { clear: false, lines: [quoted ? quoted[1] ?? quoted[2] : joinArgs] };
+    }
 
     if (cmd === "cat" && joinArgs === "readme.md") {
       return {
@@ -525,9 +550,8 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
 
     // === GIT ===
     if (cmd === "git" && args[0] === "log") {
-      if (gitLogLoading) return { clear: false, lines: ["\x1b[33mFetching commit history from GitHub...\x1b[0m"] };
-      if (gitLogError) return { clear: false, lines: [`\x1b[31merror:\x1b[0m ${gitLogError}`] };
-      return { clear: false, lines: gitLogLines.length ? gitLogLines : ["No commit history available."] };
+      setGitLogRequested(true);
+      return { clear: false, lines: ["Fetching commit history from GitHub..."] };
     }
 
     // === NEOFETCH (ПОЛНЫЙ) ===
@@ -576,7 +600,7 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
     // === NEW INTERACTIVE COMMANDS ===
     if (cmd === "open") {
       if (!args[0]) return { clear: false, lines: ["\x1b[31mError:\x1b[0m Usage: open <app_name>"] };
-      return { clear: false, lines: [openAppHelper(args[0])] };
+      return { clear: false, lines: [openAppHelper(joinArgs)] };
     }
 
     if (cmd === "history") {
@@ -852,6 +876,7 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
     }
 
     if (cmd === "clear") {
+      setGitLogRequested(false);
       if (matrixInterval) {
         clearInterval(matrixInterval);
         setMatrixInterval(null);
@@ -870,24 +895,61 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
   const handleSubmit = () => {
     if (stage !== "terminal") return;
     const cmd = input.trim();
-    if (!cmd) return;
+    if (!cmd) {
+      setHistory(prev => [...prev, { type: "prompt", text: input }]);
+      edit("");
+      return;
+    }
 
     const result = runCommand(cmd);
 
     if (result.clear) {
-      setHistory([{ type: "output", text: "" }]);
+      setHistory([]);
     } else {
       setHistory((prev) => [
         ...prev,
-        { type: "prompt", text: cmd },
+        { type: "prompt", text: input },
         ...result.lines.map((t) => ({ type: "output", text: t })),
       ]);
     }
 
     setCmdHistory((prev) => [cmd, ...prev]);
-    setCmdIdx(-1);
-    setInput("");
+    edit("");
   };
+
+  function edit(value) {
+    historyIndex.current = -1;
+    setInput(value);
+  }
+
+  function handleKey(event) {
+    if (stage !== "terminal" || event.nativeEvent.isComposing || event.altKey || event.shiftKey) return;
+    const { key, ctrlKey, metaKey, currentTarget: field } = event;
+    if (metaKey || ctrlKey) {
+      if ((metaKey && key === "k") || (ctrlKey && key === "l")) {
+        setHistory([]);
+      } else if (ctrlKey && key === "c" && field.selectionStart === field.selectionEnd) {
+        clearInterval(matrixInterval);
+        setMatrixInterval(null);
+        setHistory(prev => [...prev, { type: "prompt", text: input + "^C" }]);
+        edit("");
+      } else if (ctrlKey && (key === "a" || key === "e")) {
+        const pos = key === "a" ? 0 : input.length;
+        field.setSelectionRange(pos, pos);
+      } else return;
+    } else if (key === "Enter") {
+      handleSubmit();
+    } else if (key === "ArrowUp" || key === "ArrowDown") {
+      const index = historyIndex.current;
+      const next = index + (key === "ArrowUp" ? 1 : -1);
+      if (next >= -1 && next < cmdHistory.length) {
+        if (index === -1) draft.current = input;
+        historyIndex.current = next;
+        setInput(next === -1 ? draft.current : cmdHistory[next]);
+      }
+    } else return;
+    event.preventDefault();
+  }
 
   // ─── ANSI ПАРСЕР ────────────────────────────────────────────────────
 
@@ -935,7 +997,7 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
     }
 
     return (
-      <span style={{ whiteSpace: 'pre' }}>
+      <span>
         {segments.map((seg, idx) => (
           <span key={idx} style={seg.color ? { color: seg.color } : {}}>
             {seg.text}
@@ -990,9 +1052,7 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
           <button type="button" className="terminal-btn terminal-btn--minimize" onClick={onMinimize} aria-label="Minimize Terminal window" title="Minimize Terminal window" />
           <button type="button" className="terminal-btn terminal-btn--zoom" onClick={handleZoom} aria-label="Zoom Terminal window" title="Zoom Terminal window" />
         </div>
-        {activeStageConfig && (
-          <span className="terminal-window-title">{activeStageConfig.title}</span>
-        )}
+        <span className="terminal-window-title">{activeStageConfig?.title ?? ("~ — Simulated zsh — " + dimensions)}</span>
       </div>
 
       {stage === "anniversary-gift" ? (
@@ -1025,64 +1085,22 @@ export function TerminalContent({ openApp, payload, onMaximize }) {
         />
       ) : (
         /* Тело терминала */
-        <div className="terminal-window-body" onClick={() => inputRef.current?.focus()}>
+        <div className="terminal-window-body" ref={bodyRef} onClick={() => {
+          if (!window.getSelection()?.toString()) inputRef.current?.focus();
+        }}>
           <div className="terminal-history-area">
             {history.map((entry, i) => (
               <div key={i} className="terminal-output-line">
                 {entry.type === "prompt" ? (
-                  <span>
-                    <span className="prompt-user">user11201</span>
-                    <span className="prompt-divider">@</span>
-                    <span className="prompt-host">between-us</span>
-                    <span className="prompt-sign">:~$ </span>
-                    <span className="prompt-text">{entry.text}</span>
-                  </span>
+                  <span>{prompt}{entry.text}</span>
                 ) : (
                   renderLine(entry.text)
                 )}
               </div>
             ))}
-            <div ref={bottomRef} />
           </div>
-
-          {/* Зона ввода */}
-          <div className="terminal-input-wrapper">
-            <span className="prompt-user">user11201</span>
-            <span className="prompt-divider">@</span>
-            <span className="prompt-host">between-us</span>
-            <span className="prompt-sign">:~$ </span>
-            <input
-              ref={inputRef}
-              value={input}
-              maxLength={2000}
-              readOnly={stage === "launching"}
-              aria-label="Terminal command input"
-              onChange={(e) => {
-                if (stage === "launching") return;
-                setInput(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (stage === "launching") return;
-                if (e.key === "Enter") handleSubmit();
-                if (e.key === "ArrowUp") {
-                  const ni = Math.min(cmdIdx + 1, cmdHistory.length - 1);
-                  setCmdIdx(ni);
-                  setInput(cmdHistory[ni] || "");
-                }
-                if (e.key === "ArrowDown") {
-                  const ni = Math.max(cmdIdx - 1, -1);
-                  setCmdIdx(ni);
-                  setInput(ni === -1 ? "" : cmdHistory[ni]);
-                }
-              }}
-              className="terminal-interactive-input"
-              autoFocus
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="off"
-              spellCheck="false"
-            />
-          </div>
+          <CommandLine inputRef={inputRef} value={input} readOnly={stage === "launching"}
+            onEdit={edit} onKeyDown={handleKey} />
         </div>
       )}
     </div>

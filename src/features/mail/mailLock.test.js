@@ -399,6 +399,19 @@ test("explicit lock resets Important access and its selected message", async () 
   assert.ok(queryByRole(mount.container, "dialog"));
 });
 
+test("a protected forward stays out of session drafts and clears on desktop lock", async () => {
+  const mount = await renderMail();
+  await unlockImportant(mount);
+  await click(getByRole(mount.container, "option", { name: /A Test Subject for Important/i }));
+  await click(getByRole(mount.container, "button", { name: "Forward" }));
+  assert.match(getByLabelText(mount.container, "Subject").value, /A Test Subject for Important/);
+  assert.doesNotMatch(browserWindow.sessionStorage.getItem("between-us.mail.drafts.v1") || "", /A Test Subject for Important/);
+  await act(async () => browserWindow.dispatchEvent(new browserWindow.Event("between-us:lock")));
+  assert.equal(mount.container.querySelector(".mail__compose"), null);
+  await click(getByRole(mount.container, "button", { name: /^Important/ }));
+  assert.ok(queryByRole(mount.container, "dialog"));
+});
+
 test("minimizing and closing Mail relock Important", async () => {
   const minimized = await renderMail();
   await unlockImportant(minimized);
@@ -691,4 +704,24 @@ test("renders **bold** as strong and *italic* as em in MailContent", async () =>
     "Happy one year since the day we first met, my pwetty girl.",
     "AK bener-bener bersyukur karena Tuhan pernah mempertemukan kita. No matter where life takes us, that day will always have a special place in my heart. ❤️",
   ]);
+});
+
+test("clearing a selected flag moves to the next row and closing the last one clears the reader", async () => {
+  const { container } = await renderMail({ active: true });
+  const button = name => getByRole(container, "button", { name });
+  const rows = () => [...container.querySelectorAll('[role="option"]')];
+  await click(rows()[0]);
+  await click(button("Flag message"));
+  await click(button(/^Flagged/));
+  assert.equal(rows().length, 2);
+  await click(rows()[0]);
+  const next = rows()[1];
+  await click(button("Unflag message"));
+  assert.equal(rows().length, 1);
+  assert.equal(next.getAttribute("aria-selected"), "true");
+  await click(button("Flag color"));
+  await click(getByRole(container, "menuitem", { name: "Clear Flag" }));
+  assert.equal(rows().length, 0);
+  assert.equal(button("Flag message").disabled, true);
+  assert.equal(container.querySelector('[role="menu"]'), null);
 });

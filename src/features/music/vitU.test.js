@@ -51,8 +51,8 @@ test("keeps 50 ordered tracks with explicit flags on nine rows", () => {
 test("pins the vit u Playlists template wiring", () => {
   assert.match(contentSource, /VIT_U_PLAYLIST/);
   assert.match(contentSource, /case "playlists"/);
-  assert.match(contentSource, /music-shelf--grid/);
-  assert.match(styleSource, /\.music-album-tracks/);
+  assert.match(styleSource, /\.music-grid/);
+  assert.match(styleSource, /\.music-track-row/);
   assert.match(contentSource, /Audio coming soon/);
 });
 

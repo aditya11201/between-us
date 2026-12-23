@@ -1,9 +1,10 @@
 import React, { memo } from "react";
 
-export const SearchBar = memo(({ value, onChange }) => (
+export const SearchBar = memo(({ value, onChange, onKeyDown }) => (
   <div className="sidebar-search">
     <input 
-      type="text" 
+      type="search"
+      onKeyDown={onKeyDown}
       placeholder="Search" 
       value={value} 
       onChange={onChange} 

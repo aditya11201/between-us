@@ -1,9 +1,11 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useAppCommands } from "@/core/appCommands";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   FiArchive,
   FiBell,
   FiChevronDown,
   FiChevronRight,
+  FiChevronLeft,
   FiCornerUpLeft,
   FiCornerUpRight,
   FiEdit3,
@@ -26,6 +28,8 @@ import {
   FiUser,
   FiUsers,
 } from "react-icons/fi";
+import { MailFlagMenu } from "./MailFlagMenu";
+import { useMailDrafts } from "./useMailDrafts";
 import { useWindowManager } from "@/core/providers";
 import { WindowContext } from "@/windows";
 import firstMetFriendsSincePhotoUrl from "@/assets/images/first-met-friends-since-photo.png";
@@ -42,7 +46,9 @@ import {
   moveMessage,
   saveSentMessages,
   setMessageUnread,
-  toggleMessageFlag,
+  FLAG_COLORS,
+  getFlagColor,
+  setMessageFlag,
 } from "./mailModel";
 import { getLockedMailState } from "./mailLock.js";
 import { decryptImportantMail, fetchImportantMailEnvelope } from "./mailCrypto.js";
@@ -238,51 +244,79 @@ function SurpriseCard({ surprise, defaultLabel, isRevealed, onReveal, onLaunch }
 
 export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
   const { onTitlePointerDown } = useContext(WindowContext);
-  const { windows, activeWin } = useWindowManager();
+  const { windows, activeWin, minimizedApps } = useWindowManager();
   const mailRef = useRef(null);
   const wasNarrow = useRef(false);
   const [messages, setMessages] = useState(() => [
     ...loadSentMessages(window.localStorage),
     ...createInitialMessages(),
   ]);
-  const [mailboxId, setMailboxId] = useState("inbox");
   const [importantUnlocked, setImportantUnlocked] = useState(false);
   const [showUnlockDialog, setShowUnlockDialog] = useState(false);
   const [unlockPassword, setUnlockPassword] = useState("");
   const [unlockError, setUnlockError] = useState("");
   const [isUnlockBusy, setIsUnlockBusy] = useState(false);
   const [importantMessageIds, setImportantMessageIds] = useState([]);
+  const session = useMailDrafts();
+  const { drafts, notice } = session;
+  // Never autosave protected replies or forwarded content to browser storage.
+  const [privateDraft, setPrivateDraft] = useState(null);
+  const draft = privateDraft ?? session.draft;
+  const edit = (item) => item.private ? setPrivateDraft(item) : session.edit(item);
+  const finish = (discard) => privateDraft ? setPrivateDraft(null) : session.finish(discard);
+  const unlockRequest = useRef(0);
+  const [collapsedGroups, setCollapsedGroups] = useState({});
+  const [mailboxId, setMailboxId] = useState(draft ? "drafts" : "inbox");
+  const confirmDiscard = useRef(null);
+  const isDrafts = mailboxId === "drafts" || mailboxId === "account-drafts";
   const [categoryId, setCategoryId] = useState("primary");
   const [query, setQuery] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [flagFilter, setFlagFilter] = useState("");
+  const [lastFlag, setLastFlag] = useState("Orange");
+  const [flagMenu, setFlagMenu] = useState(null);
+  const closeFlagMenu = useCallback(() => setFlagMenu(null), []);
   const [selectedId, setSelectedId] = useState(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [promoVisible, setPromoVisible] = useState(true);
-  const [view, setView] = useState("message");
-  const [draft, setDraft] = useState(null);
   const [sendError, setSendError] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const [pane, setPane] = useState("detail");
   const [isNarrow, setIsNarrow] = useState(false);
   const [revealedSpoilerPhotos, setRevealedSpoilerPhotos] = useState({});
   const [revealedSurprises, setRevealedSurprises] = useState({});
   const [revealedPreviews, setRevealedPreviews] = useState({});
   const mailWindow = windows.find((window) => window.id === "mail");
   const isMailActive = activeWin === "mail";
-  const isMaximized = mailWindow?.x === 0 && mailWindow?.y === 28;
+  const isMaximized = mailWindow?.isMaximized ?? (mailWindow?.x === 0 && mailWindow?.y === 28);
   const maximizeLabel = isMaximized ? "Restore Mail window" : "Maximize Mail window";
 
   const activeMailbox = MAILBOX_GROUPS
     .flatMap((group) => group.items)
     .find((item) => item.id === mailboxId);
   const activeCategory = CATEGORIES.find((category) => category.id === categoryId);
-  const visibleMessages = getVisibleMessages(messages, {
+  const draftRows = drafts.map(item => ({
+    id: item.id,
+    mailbox: mailboxId,
+    sender: item.to || "No recipient",
+    subject: item.subject || "(No subject)",
+    preview: item.body,
+    time: COMPOSE_LABELS[item.mode],
+  }));
+  const visibleMessages = getVisibleMessages(isDrafts ? [...draftRows, ...messages] : messages, {
     mailboxId,
-    categoryId,
+    categoryId: isDrafts ? null : categoryId,
     query,
-    unreadOnly,
+    flagColor: flagFilter,
+    unreadOnly: !isDrafts && unreadOnly,
   });
   const selectedMessage = getMessageById(visibleMessages, selectedId);
+  const flagTarget = flagMenu && getMessageById(visibleMessages, flagMenu.id);
+  useEffect(() => {
+    if (!isMailActive || !flagTarget || minimizedApps.has("mail")) closeFlagMenu();
+  }, [isMailActive, flagTarget, minimizedApps, closeFlagMenu]);
   const selectedIsVisible = Boolean(selectedMessage);
   const unreadCount = visibleMessages.filter((message) => message.unread).length;
 
@@ -293,6 +327,8 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
   };
 
   const clearUnlockDialog = () => {
+    unlockRequest.current++;
+    setIsUnlockBusy(false);
     setShowUnlockDialog(false);
     setUnlockPassword("");
     setUnlockError("");
@@ -313,14 +349,23 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
     setImportantUnlocked(lockedState.importantUnlocked);
     setMailboxId((current) => current === "important" ? "inbox" : current);
     setSelectedId(lockedState.selectedId);
-    setDraft(lockedState.draft);
-    setView(lockedState.view);
+    setPrivateDraft(null);
     setQuery(lockedState.query);
     setUnlockError(lockedState.unlockError);
     setRevealedSpoilerPhotos(lockedState.revealedSpoilerPhotos);
     setRevealedSurprises(lockedState.revealedSurprises);
     setRevealedPreviews(lockedState.revealedPreviews);
   };
+
+  useEffect(() => {
+    if (!showUnlockDialog && !importantUnlocked) return;
+    if (minimizedApps.has("mail")) {
+      lockImportant();
+      return;
+    }
+    window.addEventListener("between-us:lock", lockImportant);
+    return () => window.removeEventListener("between-us:lock", lockImportant);
+  }, [showUnlockDialog, importantUnlocked, minimizedApps, mailboxId, importantMessageIds]);
 
   const submitImportantUnlock = async (event) => {
     event.preventDefault();
@@ -330,10 +375,12 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
       return;
     }
 
+    const request = ++unlockRequest.current;
     setIsUnlockBusy(true);
     try {
       const envelope = await fetchImportantMailEnvelope();
       const decryptedMessages = await decryptImportantMail(envelope, unlockPassword);
+      if (request !== unlockRequest.current) return;
       if (!decryptedMessages) {
         setUnlockError("Incorrect password");
         return;
@@ -348,11 +395,21 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
       setMailboxId("important");
       clearSelection();
     } catch {
+      if (request !== unlockRequest.current) return;
       setUnlockError("Could not reach the Important mailbox. Check your connection and try again.");
     } finally {
-      setIsUnlockBusy(false);
+      if (request === unlockRequest.current) setIsUnlockBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!showUnlockDialog) return;
+    const dismiss = event => {
+      if (event.key === "Escape" && isMailActive) clearUnlockDialog();
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [showUnlockDialog, isMailActive]);
 
   useEffect(() => {
     if (selectedId && !selectedIsVisible) clearSelection();
@@ -367,6 +424,8 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
 
     const mediaQuery = window.matchMedia("(max-width: 980px)");
     const updateNarrow = (width = element.getBoundingClientRect().width) => {
+      if (!width) return;
+      setCompact(width <= 700);
       const nextNarrow = width <= 980 || mediaQuery.matches;
       setIsNarrow(nextNarrow);
       if (nextNarrow && !wasNarrow.current) setSidebarCollapsed(true);
@@ -388,7 +447,7 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
   }, []);
 
   useEffect(() => {
-    if (!showUnlockDialog && !moreOpen && !moveOpen && (!isMailActive || !isMaximized)) return undefined;
+    if (!moreOpen && !moveOpen) return undefined;
 
     const closeMenusOnOutsideClick = (event) => {
       if (!event.target.closest?.(".mail__menu-wrap")) {
@@ -396,33 +455,49 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
         setMoveOpen(false);
       }
     };
-    const onKeyDown = (event) => {
-      if (event.key !== "Escape") return;
-      if (showUnlockDialog) {
-        setShowUnlockDialog(false);
-        setUnlockPassword("");
-        setUnlockError("");
-        return;
-      }
-      if (moreOpen || moveOpen) {
-        setMoreOpen(false);
-        setMoveOpen(false);
-        return;
-      }
-      if (!isMailActive || !isMaximized) return;
-      onMaximize();
-    };
-
     document.addEventListener("mousedown", closeMenusOnOutsideClick);
-    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("mousedown", closeMenusOnOutsideClick);
+  }, [moreOpen, moveOpen]);
 
-    return () => {
-      document.removeEventListener("mousedown", closeMenusOnOutsideClick);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isMailActive, isMaximized, moreOpen, moveOpen, onMaximize, showUnlockDialog]);
+  const showDetail = compact && pane === "detail" && Boolean(selectedMessage || draft);
+  const pendingFocus = useRef(null);
+  useLayoutEffect(() => {
+    const selector = pendingFocus.current;
+    pendingFocus.current = null;
+    if (selector && isMailActive) {
+      const mail = mailRef.current;
+      (mail.querySelector(selector) ?? mail.querySelector(".mail__messages"))?.focus();
+    }
+  });
 
-  const selectMailbox = (nextMailboxId) => {
+  const backToList = () => {
+    if (privateDraft) {
+      setPrivateDraft(null);
+    } else if (draft && !isDrafts) {
+      setMailboxId("drafts");
+      setQuery("");
+    }
+    setPane("list");
+    setMoreOpen(false);
+    setMoveOpen(false);
+    pendingFocus.current = ".mail__message.is-selected";
+  };
+
+  const handleEscape = (event) => {
+    if (showUnlockDialog || !isMailActive || event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return;
+    if (moreOpen || moveOpen) {
+      mailRef.current.querySelector('.mail__menu-wrap [aria-expanded="true"]')?.focus();
+      setMoreOpen(false);
+      setMoveOpen(false);
+    } else if (showDetail && !event.target.closest("dialog")) {
+      backToList();
+    } else if (isMaximized && !event.target.closest("input, textarea, dialog, [contenteditable]")) {
+      onMaximize();
+    }
+  };
+
+  const selectMailbox = (nextMailboxId, discard = false) => {
+    finish(discard);
     if (nextMailboxId === "important" && !importantUnlocked) {
       setUnlockError("");
       setShowUnlockDialog(true);
@@ -433,8 +508,11 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
       lockImportant();
     }
 
-    setShowUnlockDialog(false);
+    clearUnlockDialog();
     setMailboxId(nextMailboxId);
+    setFlagFilter("");
+    if (isNarrow) setSidebarCollapsed(true);
+    if (nextMailboxId === "drafts" || nextMailboxId === "account-drafts") setQuery("");
     clearSelection();
   };
 
@@ -448,8 +526,18 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
     clearSelection();
   };
 
-  const selectMessage = (id) => {
-    setView("message");
+  const selectMessage = (id, open = true) => {
+    if (compact && open && !drafts.some(item => item.id === id)) {
+      pendingFocus.current = ".mail__back";
+    }
+    setPane(open ? "detail" : "list");
+    const local = drafts.find(item => item.id === id);
+    if (local) {
+      clearSelection();
+      edit(local);
+      return;
+    }
+    finish();
     setSelectedId(id);
     setMessages((current) => setMessageUnread(current, id, false));
     setRevealedPreviews((current) => (current[id] ? current : { ...current, [id]: true }));
@@ -460,9 +548,36 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
     setMessages((current) => transition(current, selectedId));
   };
 
-  const toggleSelectedFlag = () => {
-    updateSelected(toggleMessageFlag);
-  };
+  function openFlags(event, message) {
+    event.preventDefault();
+    event.stopPropagation();
+    setMoveOpen(false);
+    setMoreOpen(false);
+    setFlagMenu({
+      id: message.id,
+      target: event.currentTarget,
+      point: event.type === "contextmenu" && (event.clientX || event.clientY)
+        ? { x: event.clientX, y: event.clientY } : null,
+    });
+  }
+
+  function applyFlag(id, color) {
+    setMessages(current => setMessageFlag(current, id, color));
+    if (color) setLastFlag(color);
+    closeFlagMenu();
+    const leavesList = mailboxId === "flagged" && (!color || (flagFilter && color !== flagFilter));
+    if (leavesList && id === selectedId) {
+      const index = visibleMessages.findIndex(item => item.id === id);
+      const next = visibleMessages[index + 1] ?? visibleMessages[index - 1];
+      setSelectedId(next?.id ?? null);
+      if (!next) setPane("list");
+      if (!showDetail || !next) pendingFocus.current = ".mail__message.is-selected";
+    } else if (leavesList) {
+      pendingFocus.current = ".mail__messages";
+    } else {
+      flagMenu?.target.focus({ preventScroll: true });
+    }
+  }
 
   const moveSelected = (mailbox) => {
     if (!selectedId) return;
@@ -476,27 +591,44 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
   };
 
   const openCompose = (mode = "new") => {
+    setPane("detail");
     const message = selectedMessage;
     const prefix = mode === "reply" || mode === "reply-all" ? "Re: " : "Fwd: ";
     const senderAddress = message?.senderEmail
       || (message?.sender ? getSenderAddress(message.sender) : "sender@example.com");
 
-    setDraft({
+    if (mode === "new") setPrivateDraft(null);
+    edit({
+      id: crypto.randomUUID?.() ?? `draft-${Date.now()}`,
       mode,
-      to: mode === "new" ? "" : senderAddress,
+      private: mode !== "new" && importantMessageIds.includes(message?.id),
+      to: mode === "new" || mode === "forward" ? "" : senderAddress,
       subject: mode === "new" ? "" : `${prefix}${message?.subject || ""}`,
       body: mode === "forward" ? `\n\n--- Forwarded message ---\n${message?.body || ""}` : "",
     });
     setSendError("");
-    setView("compose");
     setMoreOpen(false);
     setMoveOpen(false);
   };
 
-  const closeCompose = () => {
-    setDraft(null);
-    setSendError("");
-    setView("message");
+  useAppCommands("mail", {
+    "New Message": () => openCompose(),
+    Reply: selectedMessage && (() => openCompose("reply")),
+    "Reply All": selectedMessage && (() => openCompose("reply-all")),
+    Forward: selectedMessage && (() => openCompose("forward")),
+  });
+
+  const closeCompose = (discard = false) => {
+    if (discard && selectedMessage) {
+      finish(true);
+      return;
+    }
+    setPane("list");
+    if (privateDraft) setPrivateDraft(null);
+    else selectMailbox("drafts", discard);
+    setQuery("");
+    clearSelection();
+    pendingFocus.current = '[aria-label="Compose new message"]';
   };
 
   const handleSend = (event) => {
@@ -528,14 +660,12 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
       return;
     }
 
-    selectMailbox("sent");
+    selectMailbox("sent", true);
     setMessages((current) => [message, ...current]);
     setCategoryId("primary");
     setQuery("");
     setUnreadOnly(false);
     setSelectedId(message.id);
-    setView("message");
-    setDraft(null);
     setSendError("");
   };
 
@@ -557,7 +687,7 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
 
     event.preventDefault();
     const focusedRow = event.target.closest('[role="option"]');
-    const activeId = focusedRow?.dataset.messageId ?? selectedId;
+    const activeId = focusedRow?.dataset.messageId ?? draft?.id ?? selectedId;
     const activeIndex = visibleMessages.findIndex((message) => message.id === activeId);
     const currentIndex = activeIndex === -1
       ? event.key === "ArrowDown" ? -1 : 0
@@ -567,7 +697,7 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
       : Math.max(0, currentIndex - 1);
     const nextMessage = visibleMessages[nextIndex];
 
-    selectMessage(nextMessage.id);
+    selectMessage(nextMessage.id, !compact);
     event.currentTarget
       .querySelector(`[data-message-id="${nextMessage.id}"]`)
       ?.focus();
@@ -582,13 +712,34 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
     lockImportant();
     onMinimize();
   };
+  const searchField = (
+    <label className="mail__search">
+      <span className="mail__visually-hidden">Search Mail</span>
+      <FiSearch aria-hidden="true" />
+      <input
+        type="search"
+        name="search"
+        autoComplete="off"
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          clearSelection();
+        }}
+        placeholder="Search…"
+        aria-label="Search Mail"
+      />
+    </label>
+  );
 
   return (
     <div
       ref={mailRef}
+      onKeyDown={handleEscape}
       className={[
         "mail",
         isNarrow ? "mail--narrow" : "",
+        compact ? "mail--compact" : "",
+        showDetail ? "mail--reading" : "",
         sidebarCollapsed ? "mail--sidebar-collapsed" : "",
         isMaximized ? "mail--maximized" : "",
       ].filter(Boolean).join(" ")}
@@ -627,6 +778,10 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
         <span className="mail__window-header__title">Mail</span>
       </header>
 
+      {flagTarget && (
+        <MailFlagMenu anchor={flagMenu} color={getFlagColor(flagTarget)}
+          onChoose={color => applyFlag(flagTarget.id, color)} onClose={closeFlagMenu} />
+      )}
       {showUnlockDialog && (
         <div className="mail__lock-backdrop">
           <section
@@ -657,11 +812,7 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
                 <button
                   type="button"
                   className="mail__button"
-                  onClick={() => {
-                    setShowUnlockDialog(false);
-                    setUnlockPassword("");
-                    setUnlockError("");
-                  }}
+                  onClick={clearUnlockDialog}
                 >
                   Cancel
                 </button>
@@ -702,11 +853,17 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
         <div id="mail-sidebar-content" className="mail__sidebar-scroll">
           {MAILBOX_GROUPS.map((group) => (
             <section className="mail__group" key={group.label}>
-              <h2 className="mail__group-label">{group.label}</h2>
-              {group.items.map((item) => {
+              <h2 className="mail__group-label">
+                <button aria-expanded={!collapsedGroups[group.label]}
+                  onClick={() => setCollapsedGroups(groups => ({ ...groups, [group.label]: !groups[group.label] }))}>
+                  {group.label}<FiChevronRight aria-hidden="true" />
+                </button>
+              </h2>
+              {!collapsedGroups[group.label] && group.items.map((item) => {
                 const Icon = MAILBOX_ICONS[item.icon] || FiFolder;
                 const isSelected = item.id === mailboxId;
-                const count = getMailboxCount(messages, item.id);
+                const count = getMailboxCount(messages, item.id)
+                  + (item.icon === "draft" ? drafts.length : 0);
                 const showCount = count > 0 && (item.id !== "important" || importantUnlocked);
 
                 return (
@@ -733,24 +890,23 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
           ))}
         </div>
 
-        <footer className="mail__download">
-          <div className="mail__download-bar" aria-hidden="true">
-            <span />
-          </div>
-          <div className="mail__download-title">Downloading Messages</div>
-          <div className="mail__download-sub">9,529 of 47,534</div>
-        </footer>
         </aside>
 
         <section className="mail__list-col" aria-label="Mail message list">
-        <header className="mail__list-header">
+        <header className="mail__list-header" onPointerDown={onTitlePointerDown}>
           <div className="mail__list-heading">
             <div className="mail__list-title">{activeMailbox?.label}</div>
             <div className="mail__list-sub">
-              {activeCategory?.label} · {visibleMessages.length} messages, {unreadCount} unread
+              {isDrafts ? "Local" : mailboxId === "flagged" ? flagFilter || "All Flags" : activeCategory?.label} · {visibleMessages.length} messages, {unreadCount} unread
             </div>
           </div>
+          {compact && searchField}
           <div className="mail__list-actions">
+            {compact && (
+              <button type="button" className="mail__icon-button" aria-label="Compose new message" onClick={() => openCompose()}>
+                <FiEdit3 aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               className="mail__sidebar-restore mail__icon-button"
@@ -766,6 +922,7 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
               type="button"
               className={`mail__icon-button${unreadOnly ? " is-on" : ""}`}
               onClick={toggleUnreadOnly}
+              disabled={isDrafts}
               aria-label="Show unread messages only"
               aria-pressed={unreadOnly}
               title="Show unread messages only"
@@ -824,7 +981,13 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
           </div>
         </header>
 
-        <div className="mail__pills" role="group" aria-label="Mail categories">
+        {mailboxId === "flagged" ? (
+          <select className="mail__flag-filter" aria-label="Filter by flag color" value={flagFilter}
+            onChange={event => setFlagFilter(event.target.value)}>
+            <option value="">All Flags</option>
+            {FLAG_COLORS.map(name => <option key={name}>{name}</option>)}
+          </select>
+        ) : !isDrafts && <div className="mail__pills" role="group" aria-label="Mail categories">
           {CATEGORIES.map((category) => {
             const Icon = CATEGORY_ICONS[category.icon] || FiTag;
             const isSelected = category.id === categoryId;
@@ -844,9 +1007,9 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
               </button>
             );
           })}
-        </div>
+        </div>}
 
-        {promoVisible && (
+        {!isDrafts && mailboxId !== "flagged" && promoVisible && (
           <aside className="mail__promo">
             <h2>Mail Categories</h2>
             <p>Find the messages that matter most in Primary and organize everything else.</p>
@@ -878,7 +1041,7 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
           onKeyDown={handleMessageKeyDown}
         >
           {visibleMessages.length ? visibleMessages.map((message) => {
-            const isSelected = message.id === selectedId;
+            const isSelected = message.id === (draft?.id ?? selectedId);
             const isPreviewBlurred = Boolean(message.blurPreviewUntilOpened && !revealedPreviews[message.id]);
 
             return (
@@ -889,7 +1052,14 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
                 role="option"
                 aria-selected={isSelected}
                 aria-label={`${message.sender}: ${message.subject}`}
+                aria-description={message.flagged ? `${getFlagColor(message)} flag` : undefined}
                 data-message-id={message.id}
+                onContextMenu={isDrafts ? undefined : event => openFlags(event, message)}
+                onKeyDown={event => {
+                  if (!isDrafts && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+                    openFlags(event, message);
+                  }
+                }}
                 onClick={() => selectMessage(message.id)}
               >
                 <span className="mail__message-dot" aria-hidden="true" />
@@ -897,7 +1067,7 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
                   <span className="mail__message-top">
                     <span className="mail__message-sender">{message.sender}</span>
                     {message.flagged && (
-                      <FiFlag className="mail__message-flag" aria-hidden="true" />
+                      <FiFlag className="mail__message-flag" data-flag-color={getFlagColor(message)} aria-hidden="true" />
                     )}
                     <span className="mail__message-time">{formatMessageListTime(message)}</span>
                   </span>
@@ -913,14 +1083,21 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
             );
           }) : (
             <div className="mail__empty-list" role="status">
-              {query.trim() ? "No messages match your search" : "No messages in this mailbox"}
+              {query.trim() ? "No messages match your search"
+                : mailboxId === "flagged" && flagFilter ? `No messages flagged ${flagFilter}`
+                : "No messages in this mailbox"}
             </div>
           )}
         </div>
         </section>
 
         <section className="mail__detail" aria-label="Mail message detail">
-        <header className="mail__detail-toolbar">
+        <header className="mail__detail-toolbar" onPointerDown={onTitlePointerDown}>
+          {compact && (
+            <button type="button" className="mail__back" onClick={backToList} aria-label="Back to messages">
+              <FiChevronLeft aria-hidden="true" /> Messages
+            </button>
+          )}
           <div className="mail__tool-group">
             <button
               type="button"
@@ -1032,46 +1209,42 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
                 )}
               </div>
             </div>
-            <div className="mail__tool-group">
-              <button
-                type="button"
-                className="mail__icon-button"
-                disabled={!selectedMessage}
-                onClick={toggleSelectedFlag}
+            <div className="mail__tool-group mail__flag-tools">
+              <button type="button" className="mail__icon-button" disabled={!selectedMessage}
+                onClick={() => applyFlag(selectedId, selectedMessage.flagged ? null : lastFlag)}
                 aria-label={selectedMessage?.flagged ? "Unflag message" : "Flag message"}
-                aria-pressed={selectedMessage?.flagged || false}
-                title={selectedMessage?.flagged ? "Unflag message" : "Flag message"}
-              >
-                <FiFlag aria-hidden="true" />
-                <FiChevronDown className="mail__tool-caret" aria-hidden="true" />
+                aria-pressed={Boolean(selectedMessage?.flagged)}
+                title={selectedMessage?.flagged ? "Unflag message" : `Flag as ${lastFlag}`}>
+                <FiFlag data-flag-color={getFlagColor(selectedMessage) ?? lastFlag} aria-hidden="true" />
+              </button>
+              <button type="button" className="mail__icon-button mail__flag-picker"
+                disabled={!selectedMessage} aria-label="Flag color" title="Flag color"
+                aria-haspopup="menu" aria-expanded={Boolean(flagMenu?.target.matches(".mail__flag-picker"))}
+                onClick={event => flagMenu?.target === event.currentTarget
+                  ? closeFlagMenu() : openFlags(event, selectedMessage)}>
+                <FiChevronDown aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          <label className="mail__search">
-            <span className="mail__visually-hidden">Search Mail</span>
-            <FiSearch aria-hidden="true" />
-            <input
-              type="search"
-              name="search"
-              autoComplete="off"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                clearSelection();
-              }}
-              placeholder="Search…"
-              aria-label="Search Mail"
-            />
-          </label>
+          {!compact && searchField}
         </header>
 
         <div className="mail__detail-body">
-          {view === "compose" && draft ? (
-            <form className="mail__compose" onSubmit={handleSend}>
+          {notice && <div role="status" className="mail__save-status">{notice}</div>}
+          {draft ? (
+            <form
+              key={draft.id}
+              className="mail__compose"
+              onSubmit={(event) => {
+                if (event.nativeEvent.submitter?.name === "sent") return handleSend(event);
+                event.preventDefault();
+                if (!privateDraft) closeCompose();
+              }}
+            >
               <div className="mail__compose-heading">
                 <h2>{COMPOSE_LABELS[draft.mode]}</h2>
-                <p>Local-only demo. No email is sent.</p>
+                <p>{privateDraft ? "Private draft · Cleared on lock" : "Local draft · Only in this tab"}. No email is sent.</p>
               </div>
               <label htmlFor="mail-compose-to">
                 To
@@ -1079,11 +1252,12 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
                   id="mail-compose-to"
                   name="to"
                   type="email"
-                  autoComplete="email"
+                  autoFocus
+                  autoComplete="off"
                   spellCheck={false}
                   value={draft.to}
                   required
-                  onChange={(event) => setDraft((current) => ({ ...current, to: event.target.value }))}
+                  onChange={(event) => edit({ ...draft, to: event.target.value })}
                 />
               </label>
               <label htmlFor="mail-compose-subject">
@@ -1094,23 +1268,31 @@ export function MailContent({ onClose, onMinimize, onMaximize, openApp }) {
                   type="text"
                   autoComplete="off"
                   value={draft.subject}
-                  onChange={(event) => setDraft((current) => ({ ...current, subject: event.target.value }))}
+                  onChange={(event) => edit({ ...draft, subject: event.target.value })}
                 />
               </label>
               <label className="mail__compose-message" htmlFor="mail-compose-message">
-                Message
+                <span className="mail__visually-hidden">Message</span>
                 <textarea
+                  aria-label="Message"
                   id="mail-compose-message"
                   name="body"
                   autoComplete="off"
                   value={draft.body}
-                  onChange={(event) => setDraft((current) => ({ ...current, body: event.target.value }))}
+                  onChange={(event) => edit({ ...draft, body: event.target.value })}
                 />
               </label>
               {sendError && <p className="mail__lock-error" role="alert">{sendError}</p>}
               <div className="mail__compose-actions">
-                <button type="submit" className="mail__button mail__button--primary">Save to Sent</button>
-                <button type="button" className="mail__button" onClick={closeCompose}>Discard</button>
+                <button type="button" className="mail__button" onClick={() => draft.to || draft.subject || draft.body ? confirmDiscard.current.showModal() : closeCompose(true)}>Discard</button>
+                {!privateDraft && <button type="submit" formNoValidate className="mail__button mail__button--primary" disabled={!draft.to && !draft.subject && !draft.body}>Save Draft</button>}
+                <button type="submit" name="sent" className="mail__button mail__button--primary">Save to Sent</button>
+                <dialog ref={confirmDiscard} className="mail__confirm" aria-label="Discard draft">
+                  <h2>Discard this draft?</h2>
+                  <p>This removes the local copy from Drafts.</p>
+                  <button type="button" className="mail__button" onClick={() => confirmDiscard.current.close()}>Cancel</button>
+                  <button type="button" className="mail__button mail__destructive" onClick={() => closeCompose(true)}>Discard Draft</button>
+                </dialog>
               </div>
             </form>
           ) : selectedMessage ? (

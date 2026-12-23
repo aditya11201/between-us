@@ -1,9 +1,12 @@
+import { SafariShare } from "./SafariShare";
+import { useHistorySwipe } from "@/core/hooks/useHistorySwipe";
+import { useAppCommands } from "@/core/appCommands";
 import React, { useContext, useState, useCallback, useMemo, useEffect, useRef, memo } from "react";
 import { WindowContext } from "@/windows";
 import {
   FiArrowLeft, FiArrowRight, FiRefreshCw,
-  FiShare2, FiPlus, FiSearch, FiClock, FiGlobe, FiBookOpen,
-  FiMenu, FiX, FiStar, FiBookmark, FiGrid,
+  FiChevronLeft, FiChevronRight, FiPlus, FiSearch, FiClock, FiGlobe, FiBookOpen,
+  FiMenu, FiX, FiStar, FiBookmark, FiCopy,
 } from "react-icons/fi";
 import { HiOutlineLockClosed, HiOutlineShieldCheck } from "react-icons/hi";
 import { TbLayoutSidebarLeftExpand } from "react-icons/tb";
@@ -14,6 +17,7 @@ import { AboutPage, HackintoshPage, CatsPage, SurprisePage } from "./Local_Pages
 import { MemoryGame } from "./Local_Pages/MemoryGame";
 import { ExternalSiteFrame } from "./ExternalSiteFrame.jsx";
 import {
+  getSafariShareUrl,
   resolveSafariNavigation,
   TARGET_URL,
   APOLOGY_TARGET_URL,
@@ -199,7 +203,14 @@ const SIDEBAR_ITEMS = [
 // ── Memoized child components ───────────────────────────────────
 const Tab = memo(({ tab, isActive, onSelect, onClose, isOnlyTab }) => {
   const handleKeyDown = (event) => {
-    if (event.key === "Enter" || event.key === " ") {
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const items = [...event.currentTarget.parentElement.querySelectorAll('[role="tab"]')];
+      const index = items.indexOf(event.currentTarget) + (event.key === "ArrowLeft" ? -1 : 1);
+      const target = items.at(event.key === "Home" ? 0 : event.key === "End" ? -1 : index % items.length);
+      target.focus();
+      target.click();
+    } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onSelect(tab.id);
     }
@@ -427,7 +438,7 @@ const StartPage = memo(({ bookmarks, recentlyClosedTabs, onNavigate }) => {
 
   const closeCustomizeAndFocus = useCallback(() => {
     setIsCustomizeOpen(false);
-    setTimeout(() => editButtonRef.current?.focus(), 0);
+    editButtonRef.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -435,20 +446,15 @@ const StartPage = memo(({ bookmarks, recentlyClosedTabs, onNavigate }) => {
 
     const closeOnOutsideClick = (event) => {
       if (!popoverRef.current?.contains(event.target) && !editButtonRef.current?.contains(event.target)) {
-        closeCustomizeAndFocus();
+        setIsCustomizeOpen(false);
       }
-    };
-    const closeOnEscape = (event) => {
-      if (event.key === "Escape") closeCustomizeAndFocus();
     };
 
     document.addEventListener("mousedown", closeOnOutsideClick);
-    document.addEventListener("keydown", closeOnEscape);
     return () => {
       document.removeEventListener("mousedown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [closeCustomizeAndFocus, isCustomizeOpen]);
+  }, [isCustomizeOpen]);
 
   const openCustomize = () => {
     setShowWelcome(false);
@@ -462,7 +468,12 @@ const StartPage = memo(({ bookmarks, recentlyClosedTabs, onNavigate }) => {
   };
 
   return (
-    <div className="sf__start">
+    <div className="sf__start" onKeyDown={event => {
+      if (isCustomizeOpen && event.key === "Escape" && !event.nativeEvent.isComposing) {
+        event.stopPropagation();
+        closeCustomizeAndFocus();
+      }
+    }}>
       <div className="sf__start-inner">
         {showWelcome && (
           <section className="sf__welcome-card">
@@ -739,12 +750,13 @@ function PageRenderer({ command, onNavigate }) {
 
 export function SafariContent({ onClose, onMinimize, onZoom }) {
   // Получаем функцию для перетаскивания окна из контекста
-  const { onTitlePointerDown } = useContext(WindowContext);
+  const { onTitlePointerDown, isActive } = useContext(WindowContext);
 
   const [tabs, setTabs] = useState(() => [
     createSafariTab(1, "Start Page", "", true)
   ]);
   const [activeTabId, setActiveTabId] = useState(1);
+  const addressRef = useRef(null);
   const [draftValue, setDraftValue] = useState("");
   const [historyEntries, setHistoryEntries] = useState([]);
   const [recentlyClosedTabs, setRecentlyClosedTabs] = useState([]);
@@ -766,7 +778,8 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
   tabsRef.current = tabs;
   activeTabIdRef.current = activeTabId;
   
-  const [bookmarks] = useState(() => {
+  const overview = useRef(null);
+  const [bookmarks, setBookmarks] = useState(() => {
     try {
       const saved = localStorage.getItem("safari_bookmarks");
       const parsed = saved ? JSON.parse(saved) : [];
@@ -811,7 +824,7 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
   }, []);
 
   const handleSidebarItem = useCallback((itemId) => {
-    setActiveSidebarItem(itemId);
+    setActiveSidebarItem(current => current === itemId ? null : itemId);
     setIsHistoryOpen(itemId === "history" ? (open) => !open : false);
   }, []);
 
@@ -823,15 +836,10 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
         setIsHistoryOpen(false);
       }
     };
-    const closeOnEscape = (event) => {
-      if (event.key === "Escape") setIsHistoryOpen(false);
-    };
 
     document.addEventListener("mousedown", closeOnOutsideClick);
-    document.addEventListener("keydown", closeOnEscape);
     return () => {
       document.removeEventListener("mousedown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
     };
   }, [isHistoryOpen]);
 
@@ -840,6 +848,7 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
     setTabs(prev => [...prev, newTab]);
     setActiveTabId(newTab.id);
     setDraftValue(url);
+    addressRef.current?.focus();
     setFrameStatus("idle");
   }, []);
 
@@ -891,8 +900,13 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
   }, [setTabFrameStatus]);
 
   const handleKey = useCallback((e) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter") navigate(draftValue);
-  }, [draftValue, navigate]);
+    if (e.key === "Escape") {
+      setDraftValue(activeTab.url || "");
+      e.currentTarget.blur();
+    }
+  }, [draftValue, navigate, activeTab.url]);
 
   const processFrameNavigation = useCallback((tabId, page) => {
     const currentTab = tabsRef.current.find(tab => tab.id === tabId);
@@ -1113,11 +1127,35 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
     goHome,
   ]);
 
+  const shareUrl = getSafariShareUrl(activeTab);
+  const bookmarked = bookmarks.some(item => item.url === activeTab.url);
+  function toggleBookmark() {
+    const next = bookmarked
+      ? bookmarks.filter(item => item.url !== activeTab.url)
+      : [...bookmarks, { title: activeTab.title, url: activeTab.url }];
+    setBookmarks(next);
+    try { localStorage.setItem("safari_bookmarks", JSON.stringify(next)); } catch { /* Session only. */ }
+  }
+
+  useAppCommands("safari", {
+    "New Tab": () => addTab(),
+    "Toggle Sidebar": toggleSidebar,
+    "Tab Overview": () => overview.current.showModal(),
+    "Toggle Bookmark": !activeTab.isStart && toggleBookmark,
+  });
+
   const canGoBack = activeTab.historyIndex > 0;
   const canGoForward = activeTab.historyIndex < activeTab.history.length - 1;
 
+  const swipeRef = useHistorySwipe(isActive && !isHistoryOpen, activeTab.id, moveHistory);
+
   return (
-    <div className="sf" style={{ backgroundImage: `url(${safariBg})` }}>
+    <div className="sf" ref={swipeRef} onKeyDown={event => {
+      if (isHistoryOpen && event.key === "Escape" && !event.nativeEvent.isComposing) {
+        setIsHistoryOpen(false);
+        historyButtonRef.current?.focus();
+      }
+    }} style={{ backgroundImage: `url(${safariBg})` }}>
       <div className="sf__bg-overlay" />
 
       <div className="sf__toolbar">
@@ -1153,7 +1191,7 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
                 disabled={!canGoBack}
                 aria-label="Back"
               >
-                <FiArrowLeft size={13}/>
+                <FiChevronLeft size={18}/>
               </button>
               <button
                 type="button"
@@ -1162,17 +1200,18 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
                 disabled={!canGoForward}
                 aria-label="Forward"
               >
-                <FiArrowRight size={13}/>
+                <FiChevronRight size={18}/>
               </button>
             </div>
 
             <div className="sf__address">
               {activeTab.isStart ? (
                 <FiSearch size={12} className="sf__address-icon"/>
-              ) : (
+              ) : shareUrl ? (
                 <HiOutlineLockClosed size={12} className="sf__address-icon sf__address-icon--lock"/>
-              )}
+              ) : <FiGlobe size={12} className="sf__address-icon"/>}
               <input
+                ref={addressRef}
                 className="sf__address-input"
                 placeholder="Search or enter website name"
                 value={draftValue}
@@ -1183,7 +1222,7 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
                 title="Address"
                 aria-label="Address"
               />
-              <button type="button" className="sf__refresh-btn" onClick={handleRefresh} title="Reload" aria-label="Reload">
+              <button type="button" className="sf__refresh-btn" hidden={activeTab.isStart} onClick={handleRefresh} title="Reload" aria-label="Reload">
                 <FiRefreshCw
                   size={11}
                   className={isLoading || frameStatus === "loading" ? "sf--spin" : ""}
@@ -1193,20 +1232,21 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
           </div>
 
           <div className="sf__toolbar-right">
-            <button type="button" className="sf__icon-btn" title="Share" aria-label="Share"><FiShare2 size={14}/></button>
+            <SafariShare key={activeTab.id + ":" + shareUrl} active={isActive}
+              url={shareUrl} bookmarked={bookmarked} toggleBookmark={toggleBookmark}/>
             <button type="button" className="sf__icon-btn" onClick={() => addTab()} title="New Tab" aria-label="New Tab"><FiPlus size={14}/></button>
-            <button type="button" className="sf__icon-btn" title="Tab Overview" aria-label="Tab Overview"><FiGrid size={14}/></button>
-            <button type="button" className="sf__icon-btn" title="Bookmark" aria-label="Bookmark">🔖</button>
-            <button type="button" className="sf__icon-btn" title="View Settings" aria-label="View Settings"><BsSliders2 size={14}/></button>
+            <button type="button" className="sf__icon-btn" onClick={() => overview.current.showModal()} title="Tab Overview" aria-label="Tab Overview"><FiCopy size={16}/></button>
+            <button type="button" className="sf__icon-btn" hidden={activeTab.isStart} disabled={activeTab.isStart} onClick={toggleBookmark} aria-pressed={bookmarked} title="Bookmark" aria-label="Bookmark"><FiBookmark size={14} fill={bookmarked ? "currentColor" : "none"}/></button>
+            <button type="button" className="sf__icon-btn" hidden={activeTab.isStart} disabled title="View Settings" aria-label="View Settings"><BsSliders2 size={14}/></button>
           </div>
           </div>
 
-        <TabsBar 
+        {tabs.length > 1 && <TabsBar
           tabs={tabs}
           activeTabId={activeTabId}
           onSelectTab={handleSelectTab}
           onCloseTab={closeTab}
-        />
+        />}
       </div>
 
       <div className="sf__body">
@@ -1229,6 +1269,14 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
                   <Icon size={15} aria-hidden="true" />
                   <span>{label}</span>
                 </button>
+                {id !== "history" && activeSidebarItem === id && (
+                  <div className="sf-links">
+                    {id === "bookmarks" && !bookmarks.length && <span>No Bookmarks</span>}
+                    {(id === "favorites" ? FAVORITES : bookmarks).map(item => (
+                      <button type="button" key={item.url} onClick={() => navigate(item.url)}>{item.title}</button>
+                    ))}
+                  </div>
+                )}
                 {id === "history" && isHistoryOpen && (
                   <HistoryMenu
                     historyEntries={historyEntries}
@@ -1250,6 +1298,22 @@ export function SafariContent({ onClose, onMinimize, onZoom }) {
           {renderContent}
         </div>
       </div>
+      <dialog ref={overview} className="sf-overview" aria-label="Tab Overview">
+        <header>Tab Overview<button type="button" onClick={() => overview.current.close()}>Done</button></header>
+        {tabs.map(tab => (
+          <button type="button" key={tab.id} aria-pressed={tab.id === activeTabId}
+            onClick={() => {
+              const tabsBar = overview.current.closest(".sf").querySelectorAll(".sf__tab");
+              overview.current.close();
+              handleSelectTab(tab.id);
+              tabsBar[tabs.indexOf(tab)]?.focus();
+            }}>
+            <FiGlobe aria-hidden="true" />
+            <strong>{tab.title || "Start Page"}</strong>
+            {tab.url && <small>{tab.url}</small>}
+          </button>
+        ))}
+      </dialog>
     </div>
   );
 }

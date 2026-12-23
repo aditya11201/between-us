@@ -1,15 +1,13 @@
 import React, { useState, useCallback, useRef, useEffect, memo, forwardRef, useMemo } from "react";
 import { APPS } from "@/core/constants/apps";
-import { AssetIcon } from "@/ui";
-import { PhotosIcon } from "@/features/photos/PhotosIcon";
-import { MailIcon } from "@/features/mail/MailIcon";
-
-const BASE_ICON_SIZE = 58;
+import { AppIcon } from "@/ui/AppIcon";
+const SETTINGS = APPS.find(app => app.id === "settings");
+const PREVIEW = { id: "preview", name: "Preview" };
 
 // ─── MAGNIFICATION TUNING (как у настоящего Dock) ─────────────────────────
-const MAX_SCALE = 1.1;
+const MAX_SCALE = 1.24;
 const SIGMA = 62;  
-const LIFT = 22;        
+const LIFT = 8;
 
 const DOCK_APPS = [
   APPS.find(a => a.id === "finder"),
@@ -24,66 +22,62 @@ const DOCK_APPS = [
   APPS.find(a => a.id === "terminal"),
 ];
 
-const FILTERED_DOCK_APPS = DOCK_APPS.filter(app => app && app.id !== undefined);
+const FILTERED_DOCK_APPS = DOCK_APPS.filter(Boolean);
 
 
 function useDockMagnification(containerRef) {
   const itemsRef = useRef([]);
-  const centersRef = useRef([]);
+  const centersRef = useRef(null);
   const mouseXRef = useRef(null);
   const rafRef = useRef(null);
-
-  const measure = useCallback(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const containerRect = container.getBoundingClientRect();
-    centersRef.current = itemsRef.current.map((el) => {
-      if (!el) return 0;
-      const r = el.getBoundingClientRect();
-      return (r.left + r.right) / 2 - containerRect.left;
-    });
-  }, [containerRef]);
+  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
 
   const apply = useCallback(() => {
     rafRef.current = null;
-    const mouseX = mouseXRef.current;
+    const mouseX = motion.matches || document.documentElement.classList.contains("reduce-motion")
+      ? null : mouseXRef.current;
+
+    // Only the artwork scales. Button centers stay fixed in viewport coordinates.
+    if (mouseX !== null && !centersRef.current) {
+      centersRef.current = itemsRef.current.map(el => {
+        if (!el) return 0;
+        const rect = el.getBoundingClientRect();
+        return (rect.left + rect.right) / 2;
+      });
+    }
 
     itemsRef.current.forEach((el, i) => {
       if (!el) return;
-
-      if (mouseX == null) {
-        el.style.transform = "";
-        el.style.zIndex = "";
+      const style = el.style;
+      if (mouseX === null) {
+        style.removeProperty("--magnification");
+        style.zIndex = "";
         return;
       }
 
-      const center = centersRef.current[i] ?? 0;
-      const d = mouseX - center;
+      const d = mouseX - centersRef.current[i];
       const scale = 1 + (MAX_SCALE - 1) * Math.exp(-(d * d) / (2 * SIGMA * SIGMA));
       const lift = (LIFT * (scale - 1)) / (MAX_SCALE - 1);
-
-      el.style.transform = `translateZ(0) scale(${scale.toFixed(3)}) translateY(${-lift.toFixed(2)}px)`;
-      el.style.zIndex = scale > 1.015 ? "50" : "";
+      const transform = `translateY(${-lift.toFixed(2)}px) scale(${scale.toFixed(3)})`;
+      const zIndex = scale > 1.015 ? "50" : "";
+      if (style.getPropertyValue("--magnification") !== transform) style.setProperty("--magnification", transform);
+      if (style.zIndex !== zIndex) style.zIndex = zIndex;
     });
-  }, []);
+  }, [motion]);
 
   const scheduleApply = useCallback(() => {
-    if (rafRef.current != null) return;
-    rafRef.current = requestAnimationFrame(apply);
+    if (rafRef.current == null) rafRef.current = requestAnimationFrame(apply);
   }, [apply]);
 
   const onMouseEnter = useCallback(() => {
-    measure();
+    centersRef.current = null;
     containerRef.current?.classList.add("dock--interacting");
-  }, [measure, containerRef]);
+  }, [containerRef]);
 
   const onMouseMove = useCallback((e) => {
-    const container = containerRef.current;
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    mouseXRef.current = e.clientX - rect.left;
+    mouseXRef.current = e.clientX;
     scheduleApply();
-  }, [containerRef, scheduleApply]);
+  }, [scheduleApply]);
 
   const onMouseLeave = useCallback(() => {
     mouseXRef.current = null;
@@ -91,15 +85,27 @@ function useDockMagnification(containerRef) {
     containerRef.current?.classList.remove("dock--interacting");
   }, [containerRef, scheduleApply]);
 
-  // Регистрация ref конкретной иконки по индексу
   const registerItem = useCallback((index) => (el) => {
     itemsRef.current[index] = el;
   }, []);
 
-  // Очистка rAF при размонтировании
-  useEffect(() => () => {
-    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
-  }, []);
+  useEffect(() => {
+    const invalidate = () => {
+      centersRef.current = null;
+      if (mouseXRef.current !== null) scheduleApply();
+    };
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(invalidate) : null;
+    observer?.observe(containerRef.current.parentElement);
+    window.addEventListener("resize", invalidate);
+    motion.addEventListener("change", invalidate);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", invalidate);
+      motion.removeEventListener("change", invalidate);
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    };
+  }, [containerRef, motion, scheduleApply]);
 
   return { onMouseEnter, onMouseMove, onMouseLeave, registerItem };
 }
@@ -110,21 +116,40 @@ const DockItem = memo(forwardRef(function DockItem({
   onOpen,
   isOpen,
   isMinimized,
-  isLightTheme
+  size = 46, onMenu
 }, ref) {
-  const isPhotos = app.id === "photos";
-  const isMail = app.id === "mail";
+  const hold = useRef(null);
+  const menuOpened = useRef(false);
+  const cancelHold = useCallback(() => clearTimeout(hold.current), []);
+  useEffect(() => {
+    window.addEventListener("blur", cancelHold);
+    window.addEventListener("between-us:lock", cancelHold);
+    return () => {
+      cancelHold();
+      window.removeEventListener("blur", cancelHold);
+      window.removeEventListener("between-us:lock", cancelHold);
+    };
+  }, [cancelHold]);
 
-  const handleClick = useCallback(() => {
-    onOpen(app.id);
+  const showMenu = useCallback(element => {
+    const rect = element.getBoundingClientRect();
+    onMenu({ clientX: rect.left, clientY: rect.top, preventDefault() {}, stopPropagation() {} }, app);
+  }, [onMenu, app]);
+
+  const handleClick = useCallback(event => {
+    if (!menuOpened.current || !event.detail) onOpen(app.id);
+    menuOpened.current = false;
   }, [app.id, onOpen]);
 
   const handleKeyDown = useCallback((e) => {
-    if (e.key === "Enter" || e.key === " ") {
+    if (onMenu && (e.key === "ArrowUp" || e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) {
       e.preventDefault();
-      handleClick();
+      showMenu(e.currentTarget);
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handleClick(e);
     }
-  }, [handleClick]);
+  }, [handleClick, onMenu, showMenu]);
 
   return (
     <div className="dock__item-wrapper">
@@ -132,7 +157,22 @@ const DockItem = memo(forwardRef(function DockItem({
       <div
         ref={ref}
         className="dock__item"
+        data-dock-app={app.id}
         onClick={handleClick}
+        onPointerDown={event => {
+          cancelHold();
+          menuOpened.current = false;
+          if (!onMenu || event.button !== 0 || !event.isPrimary) return;
+          const element = event.currentTarget;
+          hold.current = setTimeout(() => {
+            menuOpened.current = true;
+            showMenu(element);
+          }, 500);
+        }}
+        onPointerUp={cancelHold}
+        onPointerLeave={cancelHold}
+        onPointerCancel={cancelHold}
+        onContextMenu={onMenu && (event => { cancelHold(); onMenu(event, app); })}
         onKeyDown={handleKeyDown}
         role="button"
         aria-label={`Launch ${app.name} app`}
@@ -144,22 +184,7 @@ const DockItem = memo(forwardRef(function DockItem({
           {app.name}
         </div>
 
-        {isPhotos ? (
-          <PhotosIcon size={BASE_ICON_SIZE} />
-        ) : isMail ? (
-          <MailIcon size={BASE_ICON_SIZE} />
-        ) : (
-          <AssetIcon
-            path={app.iconPath}
-            pathLight={app.iconPathLight}
-            fallback={app.icon}
-            size={BASE_ICON_SIZE}
-            alt={app.name}
-            isLightTheme={isLightTheme}
-            imgStyle={{ width: `${BASE_ICON_SIZE}px`, height: `${BASE_ICON_SIZE}px` }}
-          />
-        )}
-
+        <span className="dock__art"><AppIcon app={app} size={size} /></span>
         {/* Индикатор (открыто / свернуто) */}
         <div className="dock__indicator">
           {isOpen && (
@@ -176,7 +201,7 @@ const DockItem = memo(forwardRef(function DockItem({
 const DockSeparator = memo(() => <div className="dock__separator" aria-hidden="true" />);
 
 // ─── ОСНОВНОЙ КОМПОНЕНТ DOCK ──────────────────────────────────────────────
-export default function Dock({ onOpen, openApps, minimizedApps = new Set(), isLightTheme = false }) {
+export default function Dock({ fillsDesktop, preferences = {}, windows = [], musicRunning, onMenu, onOpen, openApps, minimizedApps = new Set() }) {
   const mainDockRef = useRef(null);
   const secondaryDockRef = useRef(null);
 
@@ -189,14 +214,16 @@ export default function Dock({ onOpen, openApps, minimizedApps = new Set(), isLi
     let items = [];
     let itemIndex = 0;
 
-    FILTERED_DOCK_APPS.forEach((app, idx) => {
+    const previews = windows.filter(win => win.id.startsWith("preview:")).sort((a,b) => b.zIndex - a.zIndex);
+    const apps = previews.length ? [...FILTERED_DOCK_APPS, PREVIEW] : FILTERED_DOCK_APPS;
+    apps.forEach((app, idx) => {
       if (app.type === "divider") {
         items.push(<DockSeparator key={`sep-${idx}`} />);
         return;
       }
       if (!app.id) return;
 
-      const isOpen = openApps?.includes(app.id);
+      const isOpen = openApps?.includes(app.id) || app === PREVIEW || (app.id === "music" && musicRunning);
       const isMinimized = minimizedApps instanceof Set ? minimizedApps.has(app.id) : minimizedApps?.includes?.(app.id);
 
       const currentIndex = itemIndex++;
@@ -206,47 +233,45 @@ export default function Dock({ onOpen, openApps, minimizedApps = new Set(), isLi
           key={app.id}
           ref={mainMag.registerItem(currentIndex)}
           app={app}
-          onOpen={onOpen}
+          onOpen={app === PREVIEW ? () => onOpen(previews[0].id) : onOpen}
+          onMenu={onMenu}
+          size={preferences.size}
           isOpen={isOpen}
           isMinimized={isMinimized}
-          isLightTheme={isLightTheme}
         />
       );
     });
     return items;
-  }, [openApps, minimizedApps, onOpen, isLightTheme, mainMag.registerItem]);
+  }, [preferences.size, windows, musicRunning, onMenu, openApps, minimizedApps, onOpen, mainMag.registerItem]);
 
   return (
-    <div className="dock-container">
+    <div className={`dock-container${preferences.magnify === false ? "" : " dock-magnify"}${fillsDesktop || preferences.autoHide ? " dock-auto" : ""}`}
+      style={{ "--dock-size": `${preferences.size || 46}px` }}>
       <div
         className="dock"
         ref={mainDockRef}
         onMouseEnter={mainMag.onMouseEnter}
-        onMouseMove={mainMag.onMouseMove}
+        onMouseMove={preferences.magnify === false ? undefined : mainMag.onMouseMove}
         onMouseLeave={mainMag.onMouseLeave}
       >
         {dockItems}
       </div>
 
-      {/* Отдельный вторичный Dock */}
       <div
         className="dock dock--secondary"
         ref={secondaryDockRef}
         onMouseEnter={secondaryMag.onMouseEnter}
-        onMouseMove={secondaryMag.onMouseMove}
+        onMouseMove={preferences.magnify === false ? undefined : secondaryMag.onMouseMove}
         onMouseLeave={secondaryMag.onMouseLeave}
       >
         <DockItem
           ref={secondaryMag.registerItem(0)}
-          app={APPS.find((app) => app.id === "settings")}
+          app={SETTINGS}
+          onMenu={onMenu}
+          size={preferences.size}
           onOpen={onOpen}
           isOpen={openApps?.includes("settings")}
-          isMinimized={
-            minimizedApps instanceof Set
-              ? minimizedApps.has("settings")
-              : minimizedApps?.includes?.("settings")
-          }
-          isLightTheme={isLightTheme}
+          isMinimized={minimizedApps.has("settings")}
         />
       </div>
     </div>

@@ -86,7 +86,7 @@ test("Terminal help does not expose any manual anniversary surprise command", as
   assert.ok(input);
 
   const setInputValue = Object.getOwnPropertyDescriptor(
-    browserWindow.HTMLInputElement.prototype,
+    Object.getPrototypeOf(input),
     "value",
   ).set;
 
@@ -736,4 +736,31 @@ test("AnniversaryGiftCanvas updates canvas.width dynamically via ResizeObserver 
       globalThis.ResizeObserver = originalResizeObserver;
     }
   }
+});
+
+test("Terminal keeps drafts separate from submitted commands and treats echo arguments as data", async () => {
+  const { container } = await renderTerminal();
+  const input = container.querySelector(".terminal-interactive-input");
+  const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value").set;
+  const type = value => act(async () => {
+    setValue.call(input, value);
+    input.dispatchEvent(new browserWindow.Event("input", { bubbles: true }));
+  });
+  const press = key => act(async () => {
+    input.dispatchEvent(new browserWindow.KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+  const last = () => container.querySelector(".terminal-output-line:last-child").textContent;
+  await type('echo "demo  $(pwd)"');
+  await press("Enter");
+  assert.equal(last(), "demo  $(pwd)");
+  await type("unknown-local-command");
+  await press("Enter");
+  assert.match(last(), /unknown-local-command: command not found/);
+  await type("draft");
+  await press("ArrowUp");
+  assert.equal(input.value, "unknown-local-command");
+  await press("ArrowDown");
+  assert.equal(input.value, "draft");
+  await press("ArrowDown");
+  assert.equal(input.value, "draft");
 });

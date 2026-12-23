@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveSafariNavigation } from "./safariNavigation.js";
+import { getSafariShareUrl, resolveSafariNavigation } from "./safariNavigation.js";
 
 test("recognizes existing local Safari commands", () => {
   assert.deepEqual(resolveSafariNavigation("  GAMES "), {
@@ -28,6 +28,34 @@ test("canonicalizes a target URL without a trailing slash", () => {
 const APOLOGY_URL = "https://aditya11201.github.io/apology-web-app/";
 const UNSENT_URL = "https://aditya11201.github.io/unsent/";
 const ALLOWLISTED_PATHS = ["/glad-you-were-born/", "/apology-web-app/", "/unsent/"];
+
+test("Share uses the canonical page URL and preserves deep links", () => {
+  for (const path of ALLOWLISTED_PATHS) {
+    const url = `https://aditya11201.github.io${path}`;
+    assert.equal(getSafariShareUrl({ kind: "iframe", url: url.slice(0, -1) }), url);
+    const deepLink = `${url}section?scene=finale#message`;
+    assert.equal(getSafariShareUrl({ kind: "iframe", url: deepLink }), deepLink);
+  }
+});
+
+test("Share stays unavailable on start, local and blocked pages even with a valid URL", () => {
+  assert.equal(getSafariShareUrl(null), null);
+  assert.equal(getSafariShareUrl({ kind: "iframe", isStart: true, url: UNSENT_URL }), null);
+  assert.equal(getSafariShareUrl({ kind: "local", url: "games" }), null);
+  assert.equal(getSafariShareUrl({ kind: "blocked", url: APOLOGY_URL }), null);
+});
+
+test("Share rejects iframe URLs outside the Safari navigation allowlist", () => {
+  for (const url of [
+    "", "games", "https://[", "javascript:void(0)",
+    "http://aditya11201.github.io/unsent/",
+    "https://user:pass@aditya11201.github.io/unsent/",
+    "https://example.com/unsent/",
+    "https://aditya11201.github.io/unsent-fake/",
+  ]) {
+    assert.equal(getSafariShareUrl({ kind: "iframe", url }), null);
+  }
+});
 
 test("accepts the apology-app root URL", () => {
   assert.deepEqual(resolveSafariNavigation(APOLOGY_URL), {

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {
   updatePhotoSelection,
   clearPhotoSelection,
-  filterPhotoSections,
-  formatSelectionStatus,
+  rotateLeft,
+  selectionText,
 } from "./photoSelectionModel.js";
 
 test("single click replaces the current selection", () => {
@@ -40,23 +40,21 @@ test("clear selection returns a fresh empty set", () => {
   assert.equal(cleared.size, 0);
 });
 
-test("filter keeps only matching photos and non-empty sections", () => {
-  const sections = [{
-    id: "travel",
-    label: "Travel",
-    photos: [
-      { id: "travel/japan.png", name: "japan.png" },
-      { id: "travel/bali.jpg", name: "bali.jpg" },
-    ],
-  }];
-
-  const result = filterPhotoSections(sections, "japan");
-  assert.deepEqual(result[0].photos.map((photo) => photo.id), [
-    "travel/japan.png",
-  ]);
+test("selection text counts photos and videos", () => {
+  const image = { mediaType: "image" }, video = { mediaType: "video" };
+  assert.equal(selectionText([]), "");
+  assert.equal(selectionText([image]), "1 Photo Selected");
+  assert.equal(selectionText([image, image, image]), "3 Photos Selected");
+  assert.equal(selectionText([video, video]), "2 Videos Selected");
+  assert.equal(selectionText([image, video]), "2 Items Selected");
 });
 
-test("selection status reports total photos until selection exists", () => {
-  assert.equal(formatSelectionStatus(0, 12), "12 photos");
-  assert.equal(formatSelectionStatus(3, 12), "3 photos selected");
+test("rotate turns the chosen photos to the left and leaves the others", () => {
+  const first = rotateLeft(new Map([["b", -90]]), ["a", "b"]);
+  assert.deepEqual([...first], [["b", -180], ["a", -90]]);
+  let turned = first;
+  for (let i = 0; i < 3; i++) turned = rotateLeft(turned, ["a"]);
+  assert.equal(turned.get("a"), 0);
+  assert.equal(turned.get("b"), -180);
+  assert.equal(first.get("a"), -90);
 });

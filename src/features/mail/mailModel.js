@@ -106,12 +106,19 @@ function updateMessage(messages, id, update) {
   ));
 }
 
-export function getVisibleMessages(messages, { mailboxId, categoryId, query, unreadOnly }) {
+export const FLAG_COLORS = ["Orange", "Red", "Purple", "Blue", "Yellow", "Green", "Gray"];
+
+export function getFlagColor(message) {
+  if (!message?.flagged) return null;
+  return FLAG_COLORS.includes(message.flagColor) ? message.flagColor : "Orange";
+}
+
+export function getVisibleMessages(messages, { mailboxId, categoryId, query, unreadOnly, flagColor }) {
   return messages.filter((message) => {
     const mailboxMatch = mailboxId === "flagged"
-      ? message.flagged === true
+      ? message.flagged === true && (!flagColor || getFlagColor(message) === flagColor)
       : message.mailbox === mailboxId;
-    const categoryMatch = !categoryId || message.category === categoryId;
+    const categoryMatch = mailboxId === "flagged" || !categoryId || message.category === categoryId;
     const unreadMatch = !unreadOnly || message.unread;
     const textMatch = !String(query ?? "").trim() || matchesQuery(
       [message.sender, message.subject, message.preview].join(" "),
@@ -136,11 +143,17 @@ export function setMessageUnread(messages, id, unread) {
   return updateMessage(messages, id, (message) => ({ ...message, unread }));
 }
 
-export function toggleMessageFlag(messages, id) {
+export function setMessageFlag(messages, id, color) {
+  if (color !== null && !FLAG_COLORS.includes(color)) return messages;
   return updateMessage(messages, id, (message) => ({
     ...message,
-    flagged: !message.flagged,
+    flagged: Boolean(color),
+    flagColor: color,
   }));
+}
+
+export function toggleMessageFlag(messages, id, color = "Orange") {
+  return setMessageFlag(messages, id, getFlagColor(getMessageById(messages, id)) ? null : color);
 }
 
 export function moveMessage(messages, id, mailbox) {

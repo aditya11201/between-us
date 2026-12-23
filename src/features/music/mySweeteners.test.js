@@ -46,14 +46,14 @@ test("keeps 34 ordered tracks with explicit flags on 24, 26, and 27", () => {
   assert.equal(MY_SWEETENERS_TRACKS[33].title, "Take A Chance With Me");
 });
 
+// tests/MusicView.test.js checks what these playlists show.
 test("pins the Playlists template wiring", () => {
   assert.match(contentSource, /case "playlists"/);
   assert.match(contentSource, /MY_SWEETENERS_PLAYLIST/);
   assert.match(contentSource, /its-about-you/);
   assert.match(contentSource, /It's About You/);
   assert.match(contentSource, /case "songs"/);
-  assert.match(contentSource, /aria-label="Songs"/);
-  assert.match(styleSource, /\.music-album-tracks/);
+  assert.match(styleSource, /\.music-track-row/);
 });
 
 test("exposes unplayable template placeholders", () => {

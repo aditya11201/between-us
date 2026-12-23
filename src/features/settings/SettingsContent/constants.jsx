@@ -103,19 +103,10 @@ export const MENU_SECTIONS = [
     ],
   },
   {
-    id: "system",
-    items: [
-      { id: "notifications", label: "Notifications", icon: Notification_Icon, iconType: "image" },
-      { id: "sound", label: "Sound", icon: Sounds_Icon, iconType: "image" },
-      { id: "focus", label: "Focus", icon: Focus_Icon, iconType: "image" },
-      { id: "screentime", label: "Screen Time", icon: ScreenTime_Icon, iconType: "image" },
-    ],
-  },
-  {
     id: "general",
     items: [
-      { id: "general", label: "General", icon: GeneralSettings_Icon, iconType: "image" },
-      { id: "appearance", label: "Appearance", icon: Appearance_Icon, iconType: "image" },
+      { id: "general", keywords: "about storage date time language region", label: "General", icon: GeneralSettings_Icon, iconType: "image" },
+      { id: "appearance", keywords: "theme dark light auto accent color reduce motion scroll bars", label: "Appearance", icon: Appearance_Icon, iconType: "image" },
       { id: "accessibility", label: "Accessibility", icon: Accessibility_Icon, iconType: "image" },
       { id: "controlcenter", label: "Control Center", icon: ControlCenter_Icon, iconType: "image" },
       { id: "siri", label: "Siri & Spotlight", icon: Siri_Icon, iconType: "image" },
@@ -125,11 +116,20 @@ export const MENU_SECTIONS = [
   {
     id: "desktop",
     items: [
-      { id: "desktopdock", label: "Desktop & Dock", icon: DesktopAndDock_Icon, iconType: "image" },
-      { id: "displays", label: "Displays", icon: Displays_Icon, iconType: "image" },
+      { id: "desktopdock", keywords: "size magnification automatically hide", label: "Desktop & Dock", icon: DesktopAndDock_Icon, iconType: "image" },
+      { id: "displays", keywords: "brightness", label: "Displays", icon: Displays_Icon, iconType: "image" },
       { id: "wallpaper", label: "Wallpaper", icon: Wallpapers_Icon, iconType: "image" },
       { id: "screensaver", label: "Screen Saver", icon: ScreenSaver_Icon, iconType: "image" },
       { id: "energysaver", label: "Energy Saver", icon: EnergySaver_Icon, iconType: "image" },
+    ],
+  },
+  {
+    id: "system",
+    items: [
+      { id: "notifications", label: "Notifications", icon: Notification_Icon, iconType: "image" },
+      { id: "sound", label: "Sound", icon: Sounds_Icon, iconType: "image" },
+      { id: "focus", label: "Focus", icon: Focus_Icon, iconType: "image" },
+      { id: "screentime", label: "Screen Time", icon: ScreenTime_Icon, iconType: "image" },
     ],
   },
   {

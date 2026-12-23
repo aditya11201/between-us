@@ -1,0 +1,948 @@
+@use "../../base/variables" as *;
+
+// Sizes are measured in Photos on macOS 26.5, in a 1200 x 720 window.
+// The window border takes 1px, so each offset from an edge is 1px less than there.
+
+.photos-app {
+  color-scheme: dark;
+  --p-bg: #1e1e1e;
+  --p-side: #1b1b1b;
+  --p-side-line: #424242;
+  --p-side-text: #f4f4f4;
+  --p-group: #98989a;
+  --p-active: #292929;
+  --p-accent: #0093ff;
+  --p-title: #f0f0f0;
+  --p-text: #ddd;
+  --p-dim: #9a9a9a;
+  --p-glass: #3c3c3e2b;
+  --p-solid: #2a2a2b;
+  --p-line: #ffffff2e;
+  --p-chosen: #ffffff30;
+  --p-divider: #ffffff24;
+  --p-icon: #ececec;
+  --p-icon-off: #6c6b70;
+  --p-select: #0a84ff;
+  --p-link: #0a7cff;
+  --p-link-circle: #282829;
+  --p-card: #2a2a2a;
+  --p-card-icon: #5f5f5f;
+  --p-empty-cover: linear-gradient(#44444a, #3a3a3d 50%, #222225);
+  --p-track: #ffffff24;
+  --p-veil: 1;
+}
+
+.light-theme .photos-app {
+  color-scheme: light;
+  --p-bg: #fff;
+  --p-side: #f8f8f8;
+  --p-side-line: #dcdcde;
+  --p-side-text: #262626;
+  --p-group: #6b6b6d;
+  --p-active: #e9e9ea;
+  --p-accent: #0062cf;
+  --p-title: #1c1c1e;
+  --p-text: #262626;
+  --p-dim: #5a5a5d;
+  --p-glass: #ffffffb8;
+  --p-solid: #fff;
+  --p-line: #00000021;
+  --p-chosen: #0000001a;
+  --p-divider: #0000001f;
+  --p-icon: #333;
+  --p-icon-off: #a4a4a8;
+  --p-select: #0a7aff;
+  --p-link: #0064d2;
+  --p-link-circle: #efeff0;
+  --p-card: #f1f1f2;
+  --p-card-icon: #a0a0a4;
+  --p-empty-cover: linear-gradient(#cfcfd4, #a9a9b0 55%, #6c6c73 88%);
+  --p-track: #0000001f;
+  --p-veil: 1.25;
+}
+
+.app-window--inactive .photos-app {
+  --inactive-control: #4c4c4c;
+  --p-side: #292929;
+  --p-side-line: transparent;
+  --p-side-text: #8f8f8f;
+  --p-group: #6b6b6b;
+  --p-active: #303030;
+  --p-accent: #1f63a8;
+  --p-title: #757575;
+  --p-dim: #747474;
+  --p-glass: #ffffff0d;
+  --p-line: transparent;
+  --p-icon: #868686;
+  --p-icon-off: #4d4d4e;
+  --p-select: #464545;
+}
+
+.light-theme .app-window--inactive .photos-app {
+  --inactive-control: #c9c9cb;
+  --p-side: #f1f1f2;
+  --p-side-text: #69696c;
+  --p-group: #69696c;
+  --p-active: #e4e4e6;
+  --p-accent: #3d6fa8;
+  --p-title: #69696c;
+  --p-dim: #717174;
+  --p-glass: #ffffffb8;
+  --p-icon: #7c7c80;
+  --p-icon-off: #c4c4c8;
+  --p-select: #bdbdc0;
+}
+
+@mixin clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@mixin center {
+  display: grid;
+  place-items: center;
+}
+
+.photos-app {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  outline: none;
+  background: var(--p-bg);
+  color: var(--p-text);
+  font: 400 13px/16px var(--system-font-family);
+  // macOS draws its text a little heavier than the rest of the desktop here.
+  -webkit-font-smoothing: auto;
+  user-select: none;
+
+  svg { display: block; overflow: visible; }
+}
+
+:where(.photos-app) {
+  button {
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: default;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :is(h1, h2, p, dl, dd) { margin: 0; font: inherit; }
+}
+
+.photos-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// ─── Window ───────────────────────────────────────────────────────
+.photos-window-header {
+  position: absolute;
+  z-index: 5;
+  inset: 0 auto auto 0;
+  width: var(--side);
+  height: 51px;
+  .photos-app--sidebar-hidden & { width: 103px; }
+}
+
+.photos-window-header__lights {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  display: flex;
+  gap: 9px;
+}
+
+.photos-window-header__traffic-light {
+  &--close { background: $tl-close; }
+  &--minimize { background: $tl-min; }
+  &--maximize { background: $tl-zoom; }
+}
+
+.photos-hide-sidebar {
+  @include center;
+  position: absolute;
+  top: 7px;
+  right: 4px;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  color: var(--p-side-text);
+}
+
+.photos-main {
+  position: absolute;
+  inset: 0 0 0 var(--side);
+  container-type: inline-size;
+  background: var(--p-bg);
+  .photos-app--full & { left: 0; }
+}
+
+// ─── Sidebar ──────────────────────────────────────────────────────
+.photos-sidebar {
+  position: absolute;
+  z-index: 4;
+  inset: 7px auto 7px 7px;
+  width: calc(var(--side) - 7px);
+  overflow: hidden;
+  border-radius: 19px;
+  background: var(--p-side);
+  box-shadow: inset 0 0 0 .5px var(--p-side-line);
+  transition: translate 200ms cubic-bezier(.2, .8, .3, 1), visibility 200ms;
+
+  .photos-app--compact & { box-shadow: inset 0 0 0 .5px var(--p-side-line), 0 8px 32px #0007; }
+  .photos-app--sidebar-hidden & { translate: calc(-100% - 40px); visibility: hidden; }
+}
+
+.photos-sidebar__scrim {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  width: 100%;
+  background: #0006;
+}
+
+.photos-sidebar__scroll {
+  position: absolute;
+  inset: 44px 0 1px;
+  padding: 0 10px 8px;
+  overflow-y: auto;
+}
+
+.photos-sidebar__item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--p-side-text);
+
+  &--selected { background: var(--p-active); color: var(--p-accent); }
+  > svg { flex: none; margin: 0 12.7px 0 6px; color: var(--p-icon-off); }
+}
+
+.photos-sidebar__nav-icon {
+  @include center;
+  flex: none;
+  width: 37px;
+  margin-right: -1px;
+  svg { translate: .5px .4px; }
+}
+
+.photos-sidebar__cover {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin: 0 4px 0 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  .app-window--inactive & { opacity: .62; }
+}
+
+.photos-sidebar__label { flex: 1; min-width: 0; @include clip; }
+
+.photos-sidebar__section { margin-top: 13px; }
+
+.photos-sidebar__group { position: relative; height: 19px; }
+
+.photos-sidebar__group-title {
+  display: block;
+  width: 100%;
+  padding-left: 6px;
+  color: var(--p-group);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  padding-bottom: 2px;
+  &[aria-current] { background: var(--p-active); color: var(--p-title); }
+}
+
+// These come with the pointer or the keyboard.
+.photos-sidebar__toggle, .photos-sidebar__more {
+  @include center;
+  position: absolute;
+  top: 0;
+  right: -1px;
+  width: 18px;
+  height: 18px;
+  color: var(--p-group);
+  opacity: 0;
+  .photos-sidebar__group:is(:hover, :focus-within) & { opacity: 1; }
+  @media (hover: none) { opacity: 1; }
+}
+.photos-sidebar__more { right: 17px; &[aria-expanded="true"] { opacity: 1; } }
+.photos-sidebar__toggle[aria-expanded="true"] svg { rotate: 90deg; }
+
+// ─── Toolbar ──────────────────────────────────────────────────────
+.photos-toolbar {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  box-sizing: border-box;
+  display: flex;
+  height: 51px;
+  padding-top: 7px;
+
+  // Photos blur and darken on their way under the toolbar.
+  &::before, &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 -4px;
+    pointer-events: none;
+  }
+  &::before {
+    -webkit-backdrop-filter: blur(9px);
+    backdrop-filter: blur(9px);
+    -webkit-mask-image: linear-gradient(#000 62%, transparent);
+    mask-image: linear-gradient(#000 62%, transparent);
+  }
+  // The amounts are measured on a photo behind it.
+  &::after {
+    bottom: -25px;
+    background: linear-gradient(
+      color-mix(in srgb, var(--p-bg) calc(68% * var(--p-veil)), transparent) 14px,
+      color-mix(in srgb, var(--p-bg) calc(61% * var(--p-veil)), transparent) 26px,
+      color-mix(in srgb, var(--p-bg) calc(46% * var(--p-veil)), transparent) 38px,
+      color-mix(in srgb, var(--p-bg) calc(18% * var(--p-veil)), transparent) 52px,
+      transparent
+    );
+  }
+  &--detail::before, &--detail::after { display: none; }
+
+  &__start {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 20px;
+    .photos-app--full & { padding-left: 103px; }
+  }
+
+  &__end {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding-right: 7px;
+    > * + * { margin-left: 18px; }
+  }
+
+  // Both sides are equal, which puts the middle in the centre while there is room.
+  &--library, &--timeline { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); }
+  &--detail { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); }
+  &--library &__end, &--detail &__end { justify-content: flex-end; }
+  &--detail &__end > * + * { margin-left: 22px; }
+  .photos-segmented + &__end > :first-child { margin-left: 16px; }
+  &--timeline .photos-search-place { margin-left: 8px; }
+  &--grid .photos-search-place { margin-left: 17px; }
+  // Without room the middle moves to the buttons on the right.
+  &:has(> .photos-pop-up) { display: flex; }
+  > .photos-pop-up { margin-right: 18px; }
+}
+
+.photos-titles {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  // Keeps the text readable on a photo that is as bright as the text. More than one shadow would show on the plain background.
+  text-shadow: 0 0 4px var(--p-bg);
+}
+
+.photos-title {
+  margin-top: 2.5px;
+  color: var(--p-title);
+  font-weight: 700;
+  @include clip;
+}
+
+.photos-subtitle {
+  color: var(--p-dim);
+  font-size: 11px;
+  line-height: 14px;
+  @include clip;
+}
+
+.photos-toolbar--collections .photos-title { margin: 0; font-size: 15px; line-height: 36px; }
+.photos-toolbar--detail .photos-titles { flex: 0 1 auto; margin: -1px 12px 0; text-align: center; }
+
+.photos-capsule, .photos-round, .photos-search {
+  height: 36px;
+  border-radius: 18px;
+  background: var(--p-glass);
+  box-shadow: inset 0 0 0 .5px var(--p-line);
+  color: var(--p-icon);
+}
+.photos-capsule { display: flex; flex: none; }
+
+.photos-round {
+  @include center;
+  flex: none;
+  width: 36px;
+  &:active, &[aria-expanded="true"] { background: var(--p-chosen); }
+}
+
+.photos-back { margin: 0 13px 0 -12px; padding-right: 2px; }
+.photos-show-sidebar {
+  width: 39px;
+  + .photos-back { margin-left: 8px; }
+  + .photos-titles { margin-left: 21px; }
+}
+
+.photos-tool {
+  @include center;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 18px;
+
+  &:disabled { color: var(--p-icon-off); }
+  &:active:enabled { opacity: .6; }
+  > svg { position: relative; }
+  &[aria-label="Rotate"] svg { left: 1px; }
+  &[aria-label="Filter"] svg { top: .5px; }
+  &[aria-label$="slideshow"] svg { width: 13px; height: auto; }
+}
+
+.photos-view-tools .photos-tool:is([aria-pressed="true"], [aria-expanded="true"], [data-on])::before {
+  content: "";
+  position: absolute;
+  inset: 3.5px;
+  border-radius: 50%;
+  background: var(--p-chosen);
+}
+
+.photos-photo-tools .photos-tool {
+  width: 36.7px;
+  :is(.photos-toolbar--collections, .photos-toolbar--covers, .photos-toolbar--people) & { width: 35px; }
+  &:only-child { width: 36px; }
+}
+
+.photos-zoom {
+  margin: 0 18px 0 12px;
+  .photos-toolbar--library & { margin-right: 23px; }
+  .photos-toolbar--collections & { margin-right: 16px; }
+  svg { width: 14px; height: 14px; }
+
+  .photos-tool + .photos-tool {
+    width: 37px;
+    &::before { content: ""; position: absolute; inset: 8px auto 8px 0; width: 1px; background: var(--p-divider); }
+  }
+}
+
+.photos-detail-size {
+  margin-left: -5px;
+  .photos-tool { width: 21.5px; padding-left: 1.5px; }
+  .photos-tool:last-child { padding: 0 1.5px 0 0; }
+  .photos-tool svg { width: 7.2px; height: 7.2px; }
+}
+
+.photos-detail-zoom {
+  appearance: none;
+  align-self: center;
+  width: 67px;
+  height: 14px;
+  margin: 0;
+  border-radius: 7px;
+  background: none;
+  cursor: default;
+
+  &::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--p-track); }
+  &::-moz-range-track { height: 4px; border-radius: 2px; background: var(--p-track); }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 12px;
+    margin-top: -4px;
+    border: 0;
+    border-radius: 6px;
+    background: #fff;
+    box-shadow: 0 0 0 .5px #0002, 0 1px 3px #0004;
+  }
+  &::-moz-range-thumb { width: 16px; height: 12px; border: 0; border-radius: 6px; background: #fff; }
+  &:disabled { opacity: .45; }
+  &:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+}
+
+.photos-segmented { width: 255.5px; padding: 0 3px; }
+
+.photos-segment {
+  position: relative;
+  flex: 1;
+  border-radius: 18px;
+  text-align: center;
+
+  span { display: block; margin: 4px 1.5px; border-radius: 14px; line-height: 28px; }
+  &[aria-pressed="true"] span { background: var(--p-chosen); }
+  &:active span { opacity: .7; }
+  &[aria-pressed="false"] + &[aria-pressed="false"]::before {
+    content: "";
+    position: absolute;
+    inset: 8px auto 8px -.5px;
+    width: 1px;
+    background: var(--p-divider);
+  }
+}
+
+.photos-pop-up {
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px 0 9px;
+  &[aria-expanded="true"] { background: var(--p-chosen); }
+}
+
+.photos-search-place {
+  position: relative;
+  width: 325px;
+  min-width: 120px;
+  .photos-toolbar--grid & { width: 205px; }
+  .photos-toolbar--timeline &, .photos-toolbar--library & { flex: 1; width: 120px; }
+
+  &.photos-search-place--circle { flex: none; width: 36px; min-width: 0; }
+  &--circle .photos-search { position: absolute; top: 0; right: 0; width: min(205px, 100cqw - 14px); background: var(--p-solid); }
+}
+
+.photos-search {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 11px 0 10.5px;
+  color: var(--p-dim);
+
+  &:has(input:focus) { outline: 3px solid #2196ff80; }
+  > svg { flex: none; }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    margin-left: 9px;
+    padding: 0;
+    border: 0;
+    outline: none !important;
+    appearance: none;
+    background: none;
+    color: var(--p-text);
+    caret-color: var(--p-link);
+    font: 500 13px var(--system-font-family);
+
+    &::placeholder { color: var(--p-dim); opacity: 1; }
+    &::-webkit-search-cancel-button, &::-webkit-search-decoration { display: none; }
+  }
+}
+
+// ─── View ─────────────────────────────────────────────────────────
+.photos-stage {
+  position: absolute;
+  inset: 0;
+  contain: strict;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scroll-padding: 62px 0 14px;
+  // Hidden but not removed, so it keeps its scroll position.
+  &[inert] { visibility: hidden; }
+}
+
+// A picture or video that fills its box. `--r` is the box's width divided by its height.
+:is(.photos-sidebar__cover, .photos-card__picture, .photos-cover, .photos-period) > :is(img, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+
+  &[data-turned] {
+    inset: 50% auto auto 50%;
+    width: calc(100% / var(--r, 1));
+    height: calc(100% * var(--r, 1));
+    translate: -50% -50%;
+  }
+}
+
+.photos-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 17px;
+  padding: 68px 16px 17px 17px;
+  .photos-app--full & { padding-left: 16px; }
+  > :first-child { grid-column-start: var(--start); }
+
+  &[data-square] {
+    gap: 1px;
+    padding: 51px 0 17px 8px;
+    .photos-app--full & { padding-left: 0; }
+  }
+}
+
+// `--w` and `--h` are the drawn picture's part of the square cell.
+.photos-card-wrap { position: relative; aspect-ratio: 1; min-width: 0; }
+.photos-grid[data-square] .photos-card-wrap { --w: 1 !important; --h: 1 !important; }
+
+// Only the picture takes the pointer. A click beside it is a click on empty space.
+.photos-card {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  // The ring is around the picture.
+  .photos-app .photos-grid &:focus-visible { outline: none; }
+}
+
+.photos-card__picture {
+  --r: calc(var(--w) / var(--h));
+  position: absolute;
+  inset: calc(50% * (1 - var(--h))) calc(50% * (1 - var(--w)));
+  border-radius: 4.5px;
+  pointer-events: auto;
+
+  > :is(img, video) { border-radius: 4.5px; }
+  .photos-grid:not([data-square]) & > :is(img, video) { object-fit: contain; }
+  .photos-grid[data-square] &, .photos-grid[data-square] & > :is(img, video) { border-radius: 2px; }
+  .photos-card:focus-visible & { outline: 2px solid var(--focus-ring); outline-offset: 5px; }
+}
+
+.photos-card--selected {
+  z-index: 1;
+  .photos-card__picture::after {
+    content: "";
+    position: absolute;
+    inset: -4.2px;
+    border: 3.6px solid var(--p-select);
+    border-radius: 7px;
+    pointer-events: none;
+  }
+}
+
+.photos-card__length {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-width: 21px;
+  padding: 0 8px;
+  border-radius: 3px 0 4.5px;
+  background: #00000080;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.photos-card__favorite {
+  @include center;
+  position: absolute;
+  z-index: 2;
+  bottom: calc(50% * (1 - var(--h)));
+  left: calc(50% * (1 - var(--w)));
+  width: 26px;
+  height: 28px;
+  color: #fff;
+  opacity: 0;
+
+  svg { width: 12.8px; height: 11.8px; filter: drop-shadow(0 0 1px #0006); }
+  &--active, .photos-card-wrap:hover &, &:focus-visible { opacity: 1; }
+}
+
+.photos-count {
+  box-sizing: border-box;
+  height: 60.6px;
+  padding-top: 18.6px;
+  color: var(--p-text);
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+// ─── Years and Months ─────────────────────────────────────────────
+.photos-timeline {
+  &--years { display: grid; gap: 36px; padding: 68px 60px 0; }
+  &--months { padding: 42px 52px 0; }
+}
+
+.photos-month__title {
+  height: 38px;
+  padding: 26px 0 4px;
+  color: light-dark(#1c1c1e, #fff);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 38px;
+}
+
+.photos-period {
+  --r: calc(16 / 9);
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--p-empty-cover);
+  aspect-ratio: 16 / 9;
+  .photos-timeline--years & { --r: 1.5; aspect-ratio: 3 / 2; }
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 80px;
+    background: linear-gradient(#00000062 24%, transparent);
+    .photos-timeline--years & { height: 108px; }
+  }
+
+  &__name {
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    left: 11px;
+    color: #fff;
+    font-size: 17px;
+    font-weight: 500;
+    line-height: 20px;
+    .photos-timeline--years & { top: 18px; left: 24px; font-size: 28px; font-weight: 700; line-height: 34px; }
+  }
+}
+
+// ─── Collections ──────────────────────────────────────────────────
+.photos-collections {
+  --card: max(110px, (100cqw - 67.5px - 17px * (var(--columns) - 1)) / var(--columns));
+  padding: 64px 0 5px;
+}
+
+.photos-collection__header {
+  display: flex;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 33px 0 34px;
+}
+
+.photos-collection__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--p-text);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 28px;
+  svg { color: var(--p-dim); }
+}
+
+.photos-collection__toggle {
+  @include center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--p-link-circle);
+  color: var(--p-link);
+  svg { margin-top: 1px; }
+  &[aria-expanded="false"] svg { rotate: -90deg; }
+}
+
+.photos-collection:has([aria-expanded="false"]) { margin-bottom: 29.2px; }
+
+.photos-collection__row {
+  display: flex;
+  gap: 17px;
+  padding: 8.8px 34px 29.2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  > * { flex: 0 0 var(--card); }
+}
+
+.photos-cover {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--p-empty-cover);
+  box-shadow: 0 5px 14px #0003;
+  aspect-ratio: 1;
+
+  &:has(> :is(img, video))::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(transparent, #0000001d 40%, #00000085);
+  }
+
+  &__name {
+    position: absolute;
+    z-index: 1;
+    right: 10px;
+    bottom: 7.7px;
+    left: 10px;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 14px;
+    @include clip;
+  }
+  &__mark { position: absolute; top: 11px; right: 11.5px; color: #fff; }
+}
+
+.photos-cover-page {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(110px, (100cqw - 68px - 17px * (var(--columns) - 1)) / var(--columns) - 1px), 1fr));
+  gap: 17px;
+  padding: 71px 34px 34px;
+  .photos-cover__name { right: 14px; bottom: 11px; left: 14px; font-size: 12px; }
+}
+
+// ─── One photo ────────────────────────────────────────────────────
+.photos-detail {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding-top: 51px;
+  outline: none;
+  background: var(--p-bg);
+
+  &__stage {
+    display: grid;
+    grid-template: 100% / 100%;
+    place-items: center;
+    min-width: 0;
+    min-height: 0;
+    container-type: size;
+    overflow: hidden;
+
+    // The picture has its own size as soon as that is known, so it can turn in place.
+    > img {
+      width: min(100cqw, 100cqh * var(--ratio, 1000));
+      height: min(100cqh, 100cqw / var(--ratio, .001));
+    }
+    &[data-turned] > img {
+      width: min(100cqh, 100cqw * var(--ratio, 1000));
+      height: min(100cqw, 100cqh / var(--ratio, .001));
+    }
+  }
+
+  &__step {
+    @include center;
+    position: absolute;
+    top: calc(50% + 7px);
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: var(--p-solid);
+    box-shadow: inset 0 0 0 .5px var(--p-line), 0 2px 10px #0004;
+    color: var(--p-icon);
+    opacity: 0;
+    transition: opacity 120ms;
+
+    &--previous { left: 12px; padding-right: 2px; }
+    &--next { right: 12px; padding-left: 2px; }
+    .photos-detail:hover &, &:focus-visible { opacity: 1; }
+    @media (hover: none) { opacity: 1; }
+    &:disabled { visibility: hidden; }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .photos-detail__stage > img { animation: photos-open .16s ease-out; }
+}
+
+@keyframes photos-open {
+  from { opacity: .92; transform: scale(.97); }
+}
+
+// ─── Messages ─────────────────────────────────────────────────────
+// Photos puts these 27px below the middle.
+.photos-empty-state {
+  position: absolute;
+  top: calc(50% + 14px);
+  right: 24px;
+  left: 24px;
+  text-align: center;
+
+  h2 { color: var(--p-text); font-size: 18px; font-weight: 600; line-height: 24px; }
+  &__subtitle { color: var(--p-dim); font-size: 14px; line-height: 20px; }
+}
+
+.photos-people-card {
+  position: absolute;
+  top: calc(50% + 27px);
+  left: 50%;
+  box-sizing: border-box;
+  width: min(400px, 100cqw - 32px);
+  padding: 23px 30px 31px;
+  border-radius: 16px;
+  background: var(--p-card);
+  text-align: center;
+  translate: -50% -50%;
+
+  svg { margin: 0 auto; color: var(--p-card-icon); }
+  h2 { margin-top: 26px; color: var(--p-text); font-size: 24px; font-weight: 700; line-height: 30px; }
+  p { margin-top: 12px; color: var(--p-dim); }
+}
+
+.photos-drive-status, .photos-notice {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100cqw - 32px);
+  padding: 5px 12px;
+  border-radius: 14px;
+  background: var(--p-solid);
+  box-shadow: inset 0 0 0 .5px var(--p-line), 0 2px 10px #0003;
+  color: var(--p-text);
+  font-size: 11px;
+  translate: -50%;
+}
+.photos-drive-status { top: 54px; .photos-retry { margin: 0 -8px 0 0; padding: 1px 9px; font-size: 11px; } }
+.photos-notice { bottom: 16px; }
+
+.photos-retry {
+  margin-top: 14px;
+  padding: 5px 14px;
+  border-radius: 16px;
+  background: #0769d7;
+  color: #fff;
+  font-weight: 500;
+  text-align: center;
+  &:active { background: #0651ad; }
+}
+
+// ─── Info ─────────────────────────────────────────────────────────
+.photos-info {
+  position: absolute;
+  z-index: 4;
+  top: 51px;
+  right: 7px;
+  box-sizing: border-box;
+  width: min(276px, 100cqw - 14px);
+  max-height: calc(100% - 60px);
+  padding: 10px 12px 14px;
+  overflow-y: auto;
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  background: var(--glass-sheen), var(--glass-tint);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-shadow);
+  color: var(--panel-ink);
+  user-select: text;
+
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  h2 { font-weight: 700; }
+  header button { @include center; width: 22px; height: 22px; margin-right: -4px; border-radius: 50%; }
+  &__name { margin-bottom: 8px; font-weight: 600; overflow-wrap: anywhere; }
+  &__empty { padding: 14px 0 10px; color: var(--panel-secondary); text-align: center; }
+
+  dl div { display: flex; gap: 10px; padding: 5px 0; box-shadow: inset 0 1px var(--p-divider); font-size: 12px; }
+  dt { flex: 0 0 44px; color: var(--panel-secondary); }
+  dd { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+}

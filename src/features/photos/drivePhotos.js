@@ -4,15 +4,16 @@ import {
   getDriveFolderId,
   getDriveApiKey,
 } from "./driveConfig.js";
+import { parseTime } from "./photosViewModel.js";
 
 const DRIVE_IMAGE_URL = "https://lh3.googleusercontent.com/d/";
 const DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 const DRIVE_ROOT_SECTION = { id: "drive-photos", label: "Drive Photos" };
 
-function resolveTakenAt(file) {
-  const raw = file?.imageMediaMetadata?.time ?? file?.createdTime ?? null;
-  if (typeof raw !== "string" || !raw.trim() || Number.isNaN(Date.parse(raw))) return null;
-  return raw;
+function resolveTimes(file) {
+  const capturedAt = parseTime(file.imageMediaMetadata?.time)?.toISOString() ?? null;
+  const uploadedAt = parseTime(file.createdTime)?.toISOString() ?? null;
+  return { capturedAt, uploadedAt, takenAt: capturedAt ?? uploadedAt };
 }
 
 function driveMediaUrl(fileId) {
@@ -38,7 +39,7 @@ export function mapDriveFiles(files, sectionId, sectionLabel) {
         name: file.name,
         url: mediaType === "video" ? driveMediaUrl(file.id) : `${DRIVE_IMAGE_URL}${file.id}`,
         mediaType,
-        takenAt: resolveTakenAt(file),
+        ...resolveTimes(file),
       };
     })
     .sort((left, right) => {
@@ -64,16 +65,25 @@ function normalizeDriveSectionId(name) {
  }
 
 async function listChildren(fetchImpl, folderId) {
-  const url = driveListUrl("/files", {
-    q: `'${folderId}' in parents and trashed = false`,
-    pageSize: "200",
-    fields: "files(id, name, mimeType, createdTime, imageMediaMetadata(time))",
-  });
-  // ponytail: tanpa login — baca publik via API key saja.
-  const response = await fetchImpl(url);
-  if (!response.ok) throw new Error(`Drive list failed: ${response.status}`);
-  const payload = await response.json();
-  return payload.files ?? [];
+  const files = new Map();
+  const seenTokens = new Set();
+  let pageToken;
+  do {
+    const url = driveListUrl("/files", {
+      q: `'${folderId}' in parents and trashed = false`,
+      pageSize: "200",
+      fields: "nextPageToken,files(id, name, mimeType, createdTime, imageMediaMetadata(time))",
+      ...(pageToken ? { pageToken } : {}),
+    });
+    const response = await fetchImpl(url);
+    if (!response.ok) throw new Error(`Drive list failed: ${response.status}`);
+    const payload = await response.json();
+    for (const file of payload.files ?? []) files.set(file.id, file);
+    pageToken = payload.nextPageToken;
+    if (pageToken && seenTokens.has(pageToken)) throw new Error("Repeated Drive page token");
+    seenTokens.add(pageToken);
+  } while (pageToken);
+  return [...files.values()];
 }
 
 // ponytail: favorit permanen = satu file favorites.json di root Drive; baca anonim, tulis butuh login.
@@ -119,27 +129,23 @@ export async function fetchDrivePhotos(fetchImpl = fetch) {
   const folders = children.filter((file) => file.mimeType === DRIVE_FOLDER_MIME);
   const rootPhotos = mapDriveFiles(children, DRIVE_ROOT_SECTION.id, DRIVE_ROOT_SECTION.label);
 
-  const sections = [
-    { ...DRIVE_ROOT_SECTION, photos: rootPhotos },
-    ...folders.map((folder) => ({
-      id: normalizeDriveSectionId(folder.name),
-      label: humanizeName(folder.name),
-      photos: [],
-    })),
-  ];
-  let photos = [...rootPhotos];
-
+  const sections = new Map([[DRIVE_ROOT_SECTION.id, { ...DRIVE_ROOT_SECTION, photos: rootPhotos }]]);
   for (const folder of folders) {
-    const sectionId = normalizeDriveSectionId(folder.name);
+    const id = normalizeDriveSectionId(folder.name);
+    const label = humanizeName(folder.name);
     const files = await listChildren(fetchImpl, folder.id);
-    const mapped = mapDriveFiles(files, sectionId, humanizeName(folder.name));
-    photos = [...photos, ...mapped];
-    sections.find((s) => s.id === sectionId).photos = mapped;
+    const section = sections.get(id) ?? { id, label, photos: [] };
+    section.photos.push(...mapDriveFiles(files, id, label));
+    if (section.photos.length) sections.set(id, section);
   }
 
-  const visibleSections = sections.filter(
-    (section) => section.photos.length > 0 || section.id === DRIVE_ROOT_SECTION.id,
-  );
-
+  const visibleSections = [...sections.values()];
+  const photos = visibleSections.flatMap(section => section.photos);
+  // Preserve existing favorite IDs and distinguish same-name files within an album.
+  const used = new Set();
+  for (const photo of photos) {
+    if (used.has(photo.id)) photo.id += "#" + photo.driveFileId;
+    used.add(photo.id);
+  }
   return { photos, sections: visibleSections, favoriteIds: favorites.ids, favoritesFileId: favorites.fileId };
 }
