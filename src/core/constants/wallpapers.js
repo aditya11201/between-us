@@ -88,3 +88,5 @@ export const WALLPAPER_GROUPS = [
     ]
   }
 ];
+
+export const WALLPAPERS = WALLPAPER_GROUPS.flatMap(group => group.wallpapers);

@@ -229,3 +229,30 @@ test("fetchDrivePhotos reads favorites.json alongside folder listing", async () 
 
   setDriveConfigForTests(null);
 });
+
+test("Drive follows folder pages, deduplicates repeated IDs and retains same-name files", async t => {
+  const { setDriveConfigForTests } = await import("./driveConfig.js");
+  setDriveConfigForTests({ folderId: "ROOT", apiKey: "test" });
+  t.after(() => setDriveConfigForTests(null));
+  const image = id => ({ id, name: "demo.jpg", mimeType: "image/jpeg" });
+  const result = await fetchDrivePhotos(makeFetchStub([
+    [url => url.includes("pageToken=next"), { files: [image("a"), image("b")] }],
+    [url => url.includes("ROOT"), { files: [{ id: "sub", name: "Album", mimeType: "application/vnd.google-apps.folder" }] }],
+    [url => url.includes("sub"), { files: [image("a")], nextPageToken: "next" }],
+  ]));
+  assert.deepEqual(result.photos.map(photo => photo.driveFileId), ["a", "b"]);
+  assert.equal(new Set(result.photos.map(photo => photo.id)).size, 2);
+});
+
+test("Drive fails on a repeated token and can recover to an empty album", async t => {
+  const { setDriveConfigForTests } = await import("./driveConfig.js");
+  setDriveConfigForTests({ folderId: "ROOT", apiKey: "test" });
+  t.after(() => setDriveConfigForTests(null));
+  await assert.rejects(fetchDrivePhotos(makeFetchStub([
+    [() => true, { files: [], nextPageToken: "loop" }],
+  ])), /Repeated Drive page token/);
+  await assert.rejects(fetchDrivePhotos(async () => ({ ok: false, status: 503 })), /503/);
+  const result = await fetchDrivePhotos(makeFetchStub([[() => true, { files: [] }]]));
+  assert.deepEqual(result.photos, []);
+  assert.deepEqual(result.sections[0].photos, []);
+});

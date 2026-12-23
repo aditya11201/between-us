@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import { useTheme } from "@/core/providers";
+import React from "react";
 import { SettingsPanel } from "../../SettingsPanel";
 import { SettingsGroup } from "../../SettingsPanel";
 import { SettingsRow } from "../../SettingsPanel";
@@ -16,25 +17,19 @@ const ACCENT_COLORS = [
 ];
 
 export const AppearanceSettings = () => {
-  const [appearance, setAppearance] = useState("dark");
-  const [accent, setAccent]         = useState("blue");
-  const [autoSwitch, setAutoSwitch] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const [showScrollbars, setShowScrollbars] = useState("automatic");
+  const {
+    appearance, setAppearance, accent, setAccent,
+    reduceMotion, setReduceMotion, showScrollbars, setShowScrollbars,
+  } = useTheme();
 
   return (
-    <SettingsPanel 
-      title="Appearance"
-      description="Customize your Mac's visual style and accent color"
-      icon="appearance"
-    >
-      {/* Appearance mode */}
-      <SettingsGroup label="Appearance">
-        <SettingsRow label="Mode">
+    <SettingsPanel hideHeader>
+      <SettingsGroup>
+        <SettingsRow label="Appearance">
           <div className="appearance-mode-picker">
-            {["light", "dark", "auto"].map(mode => (
+            {["auto", "light", "dark"].map(mode => (
               <button
-                key={mode}
+                key={mode} aria-pressed={appearance === mode}
                 className={`mode-btn${appearance === mode ? " mode-btn--active" : ""}`}
                 onClick={() => setAppearance(mode)}
               >
@@ -44,25 +39,19 @@ export const AppearanceSettings = () => {
             ))}
           </div>
         </SettingsRow>
-        <ToggleSwitch
-          label="Auto Switch"
-          description="Switch between Light and Dark based on time of day"
-          checked={autoSwitch}
-          onChange={e => setAutoSwitch(e.target.checked)}
-        />
       </SettingsGroup>
 
       {/* Accent color */}
-      <SettingsGroup label="Accent Color">
-        <SettingsRow label="Highlight Color">
+      <SettingsGroup label="Theme">
+        <SettingsRow label="Color">
           <div className="accent-palette">
             {ACCENT_COLORS.map(c => (
               <button
                 key={c.id}
-                title={c.label}
-                className={`accent-swatch${accent === c.id ? " accent-swatch--active" : ""}`}
+                aria-label={c.label} title={c.label} aria-pressed={accent === c.hex}
+                className={`accent-swatch${accent === c.hex ? " accent-swatch--active" : ""}`}
                 style={{ background: c.hex }}
-                onClick={() => setAccent(c.id)}
+                onClick={() => setAccent(c.hex)}
               />
             ))}
           </div>
@@ -80,7 +69,7 @@ export const AppearanceSettings = () => {
         <SettingsRow label="Show Scroll Bars">
           <select
             className="ctrl-select"
-            value={showScrollbars}
+            aria-label="Show Scroll Bars" value={showScrollbars}
             onChange={e => setShowScrollbars(e.target.value)}
           >
             <option value="automatic">Automatically</option>

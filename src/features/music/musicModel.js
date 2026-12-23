@@ -284,3 +284,24 @@ export function getPlaylistSongs(playlist, catalog) {
   if (!playlist || !Array.isArray(playlist.songIds)) return [];
   return playlist.songIds.map((id) => catalog.find((song) => song.id === id)).filter(Boolean);
 }
+
+export function shuffleQueue(songs, activeId, random = Math.random) {
+  const current = songs.find(song => song.id === activeId);
+  const rest = songs.filter(song => song !== current);
+  for (let i = rest.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  return current ? [current, ...rest] : rest;
+}
+
+// Each catalog ID occupies one position. Re-queueing moves it to the requested slot.
+export function editQueue(songs, activeId, action, song) {
+  if (action === "clear") return songs.slice(0, songs.findIndex(item => item.id === activeId) + 1);
+  if (song.id === activeId) return songs;
+  const rest = songs.filter(item => item.id !== song.id);
+  if (action === "remove") return rest;
+  const next = rest.findIndex(item => item.id === activeId) + 1;
+  rest.splice(action === "next" ? next : rest.length, 0, song);
+  return rest;
+}

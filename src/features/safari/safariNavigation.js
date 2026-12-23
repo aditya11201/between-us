@@ -83,3 +83,9 @@ export function resolveSafariNavigation(rawValue) {
 
   return { kind: "iframe", url: parsed.href, title: parsed.href };
 }
+
+export function getSafariShareUrl(tab) {
+  if (tab?.kind !== "iframe" || tab.isStart) return null;
+  const page = resolveSafariNavigation(tab.url);
+  return page.kind === "iframe" ? page.url : null;
+}

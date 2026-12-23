@@ -42,6 +42,17 @@ export function SidebarIcon({ name, className = "" }) {
         <line x1="12" y1="15" x2="12" y2="3" />
       </svg>
     ),
+    icloud: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M6 18a4.5 4.5 0 0 1-.5-9 6.5 6.5 0 0 1 12.6 1A4 4 0 1 1 18 18Z" />
+      </svg>
+    ),
+    shared: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2 19c0-7 14-7 14 0H2Zm13-14a3 3 0 0 1 0 6m2 3c3 .4 5 2 5 5h-3" />
+      </svg>
+    ),
     macos: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <rect x="3" y="6" width="18" height="12" rx="2" />

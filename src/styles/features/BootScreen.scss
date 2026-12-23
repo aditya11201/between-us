@@ -43,82 +43,29 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 96px;
-  height: 96px;
+  width: 112px;
+  height: 112px;
+  color: white;
   padding: 0;
   border: 0;
-  border-radius: 50%;
   background: transparent;
   opacity: 0;
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    opacity 0.5s ease-out,
-    transform 180ms ease-out,
-    filter 180ms ease-out;
-  animation: boot-logo-pulse 2.4s ease-in-out infinite;
-
-  &--show {
-    opacity: 1;
-  }
-
-  &:hover:not(:disabled) {
-    animation-play-state: paused;
-    transform: scale(1.04);
-    filter: drop-shadow(0 0 22px rgba(255, 255, 255, 0.5));
-  }
-
-  &:active:not(:disabled) {
-    animation-play-state: paused;
-    transform: scale(0.96);
-    transition-duration: 100ms;
-  }
-
-  &:focus-visible {
-    outline: 2px solid rgba(255, 255, 255, 0.85);
-    outline-offset: 10px;
-  }
-
-  &:disabled {
-    cursor: default;
-    animation: none;
-  }
+  border-radius: 18px;
+  transition: opacity .35s ease-out;
+  &--show { opacity: 1; }
+  &:disabled { cursor: default; }
+  &:focus-visible { outline: 2px solid #fffd; outline-offset: 8px; }
+  &:active:not(:disabled) > * { opacity: .78; }
 }
-
-@keyframes boot-logo-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    filter: drop-shadow(0 0 12px rgba(255, 255, 255, 0.25));
-  }
-
-  50% {
-    transform: scale(1.035);
-    filter: drop-shadow(0 0 24px rgba(255, 255, 255, 0.55));
-  }
-}
-
-.apple-logo {
-  width: 96px;
-  height: 96px;
-  object-fit: contain;
-  background: transparent;
-  mix-blend-mode: screen;
-
-  filter:
-    drop-shadow(0 0 12px rgba(255,255,255,0.25))
-    brightness(1.05);
-
-  user-select: none;
-  -webkit-user-drag: none;
-}
-
 
 /*=== Прогресс-бар ===*/
 .boot-progress {
-  width: 280px;
+  position: absolute;
+  top: calc(100% + 52px);
+  width: 212px;
   max-width: 70vw;
-  height: 2px;
+  height: 4px;
   background: rgba(255, 255, 255, 0.2);
   border-radius: 2px;
   overflow: hidden;
@@ -142,7 +89,7 @@
   width: 0%;
   background: #fff;
   border-radius: 2px;
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+
   transition: width 0.1s linear;
 }
 

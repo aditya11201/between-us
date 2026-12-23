@@ -11,16 +11,10 @@ $btn-radius:   16px;
 $gap-sm: 8px;
 $gap-md: 10px;
 
-// ─── LIQUID GLASS — Tahoe всегда светлый, прозрачный, "молочный" ───
-$glass-bg:        rgba(250, 250, 252, 0.35);
-$glass-border:    rgba(255, 255, 255, 0.5);
+// Card fills above the glass panel.
 $card-bg:         rgba(255, 255, 255, 0.28);
-$card-bg-hover:   rgba(255, 255, 255, 0.42);
-$card-bg-active:  rgba(255, 255, 255, 0.55);
 
 // ─── DARK VARIANT (slightly darker glass, same family) ─────────────
-$glass-bg-dark:      rgba(60, 60, 66, 0.45);
-$glass-border-dark:  rgba(255, 255, 255, 0.14);
 $card-bg-dark:       $white-10;
 $card-bg-hover-dark: rgba(255, 255, 255, 0.16);
 
@@ -30,14 +24,9 @@ $accent-purple: #8a5cf6;
 
 // ─── TEXT — Tahoe glass is light, so text is dark by default ──────
 $text-primary:   rgba(0, 0, 0, 0.85);
-$text-secondary: rgba(0, 0, 0, 0.45);
+$text-secondary: var(--panel-secondary);
 
 $text-primary-dark:   rgba(255, 255, 255, 0.95);
-$text-secondary-dark: rgba(255, 255, 255, 0.55);
-
-// ─── SHADOWS ────────────────────────────────────────────────────────
-$shadow: 0 20px 50px rgba(0, 0, 0, 0.25), 0 0 0 0.5px rgba(255, 255, 255, 0.4) inset;
-$shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
 
 // ═══════════════════════════════════════════════════════════════════
 //  MAIN PANEL
@@ -56,13 +45,13 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
   z-index: 10005;
   overflow: hidden;
 
-  background: $glass-bg;
-  backdrop-filter: blur(60px) saturate(190%);
-  -webkit-backdrop-filter: blur(60px) saturate(190%);
-  border: 0.5px solid $glass-border;
-  box-shadow: $shadow;
-
-  color: $text-primary;
+  background: var(--glass-sheen), var(--glass-tint);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+  color: var(--panel-ink);
+  letter-spacing: -.01em;
 }
 
 @keyframes cc-enter {
@@ -123,6 +112,10 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
 // ═══════════════════════════════════════════════════════════════════
 //  BASE CARD
 // ═══════════════════════════════════════════════════════════════════
+.cc-card, .cc-focus-row, .cc-utility-square, .cc-music-widget, .cc-quick-action, .cc-shazam-row {
+  box-shadow: inset 0 1px 0 #ffffff24, inset 0 0 0 1px #ffffff0c, 0 1px 2px #00000009;
+}
+
 .cc-card {
   background: $card-bg;
   border-radius: $card-radius;
@@ -193,14 +186,14 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
 }
 
 .cc-label-main {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.25;
   color: $text-primary;
 }
 
 .cc-label-sub {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   color: $text-secondary;
   white-space: nowrap;
@@ -301,7 +294,7 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
 }
 
 .cc-music-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.35;
   display: -webkit-box;
@@ -387,7 +380,7 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
   }
 
   .cc-utility-label {
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
     line-height: 1.25;
   }
@@ -406,7 +399,7 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
 .cc-slider-header {
   display: flex;
   align-items: center;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: $text-primary;
 }
@@ -577,17 +570,14 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
 // ═══════════════════════════════════════════════════════════════════
 //  DARK THEME — глубже, темнее, но та же стеклянная семья
 // ═══════════════════════════════════════════════════════════════════
-.dark-theme.cc-panel,
 .cc-panel.dark-theme {
-  background: $glass-bg-dark;
-  border-color: $glass-border-dark;
-  box-shadow: $shadow-dark;
   color: $text-primary-dark;
 
   .cc-now-context { color: $text-primary-dark; }
 
   .cc-card,
-  .cc-focus-row,
+  .cc-music-widget,
+  .cc-focus-row:not(.active-purple),
   .cc-utility-square,
   .cc-quick-action,
   .cc-shazam-row {
@@ -618,10 +608,6 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
     color: $text-primary-dark;
   }
 
-  .cc-label-sub,
-  .cc-music-artist {
-    color: $text-secondary-dark;
-  }
 
   .cc-slider-bar {
     background: $white-10;
@@ -656,3 +642,12 @@ $shadow-dark: 0 20px 50px rgba(0, 0, 0, 0.4), 0 0 0 0.5px $white-08 inset;
     }
   }
 }
+.cc-panel {
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  > * { flex-shrink: 0; }
+  button.cc-conn-item { border: 0; color: inherit; background: transparent; text-align: left; }
+  .cc-music-main-info { min-width: 0; }
+  .cc-music-controls { gap: 2px; }
+}
+.cc-music-btn:disabled { opacity: .35; cursor: default; }

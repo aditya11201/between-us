@@ -1,8 +1,12 @@
+import { MediaVideo } from "./MediaVideo";
+import { PanImage } from "./PanImage";
+import { photoCatalog } from "./photoCatalog.js";
 import {
   useCallback,
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,9 +32,9 @@ function clampZoom(value) {
   return clampSliderValue(Number(value.toFixed(2)), 0.25, 4);
 }
 
-function getImageFiles(fileList) {
+function getMediaFiles(fileList) {
   return Array.from(fileList ?? []).filter((file) =>
-    file.type?.startsWith("image/") || /\.(avif|gif|jpe?g|png|webp)$/i.test(file.name ?? ""),
+    file.type?.startsWith("video/") || file.type?.startsWith("image/") || /\.(avif|gif|jpe?g|png|webp)$/i.test(file.name ?? ""),
   );
 }
 
@@ -187,7 +191,7 @@ function PreviewSidebar({
         onClick={onAddImages}
       >
         <FiUpload aria-hidden="true" />
-        <span>Add Images</span>
+        <span>Add Images or Videos</span>
       </button>
     </aside>
   );
@@ -249,6 +253,7 @@ export function PhotoPreviewContent({ photo }) {
     onMinimize,
     onZoom,
     onTitlePointerDown,
+    isActive,
   } = useContext(WindowContext);
   const previewInstanceId = useId().replace(/:/g, "");
   const sidebarId = `${previewInstanceId}-photos-preview-sidebar`;
@@ -264,11 +269,20 @@ export function PhotoPreviewContent({ photo }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [zoom, setZoom] = useState(1);
   const [fitMode, setFitMode] = useState(true);
+  const pinch = useCallback(factor => {
+    setFitMode(false);
+    setZoom(value => clampZoom(value * factor));
+  }, []);
   const [rotation, setRotation] = useState(0);
   const [activePhotoId, setActivePhotoId] = useState(photoId);
   const [droppedPhotos, setDroppedPhotos] = useState([]);
   const [dragActive, setDragActive] = useState(false);
   const [actionNotice, setActionNotice] = useState("");
+  useEffect(() => {
+    if (!actionNotice) return;
+    const timer = setTimeout(() => setActionNotice(""), 3000);
+    return () => clearTimeout(timer);
+  }, [actionNotice]);
   const fileInputRef = useRef(null);
   const sidebarShowButtonRef = useRef(null);
   const sidebarHideButtonRef = useRef(null);
@@ -278,6 +292,12 @@ export function PhotoPreviewContent({ photo }) {
   const previousShowInfo = useRef(showInfo);
   const searchInputRef = useRef(null);
   const stageRef = useRef(null);
+  const previewRef = useRef(null);
+  useLayoutEffect(() => {
+    if (document.activeElement === previewRef.current.closest(".app-window--active")) {
+      previewRef.current.focus({ preventScroll: true });
+    }
+  }, []);
   const objectUrlsRef = useRef(new Set());
   const [mediaDimensions, setMediaDimensions] = useState(null);
 
@@ -303,12 +323,15 @@ export function PhotoPreviewContent({ photo }) {
     [photoId, photoMediaType, photoName, photoUrl],
   );
 
+  const gallery = photo?.gallery ?? (
+    photoCatalog.some(item => item.id === photoId && item.url === photoUrl) ? photoCatalog : null
+  );
   const previewItems = useMemo(
     () => [
-      ...(photo ? [sourcePhoto] : []),
+      ...(gallery ?? (photo ? [sourcePhoto] : [])),
       ...droppedPhotos.filter((item) => item.id !== sourcePhoto.id),
     ],
-    [droppedPhotos, photo, sourcePhoto],
+    [droppedPhotos, gallery, photo, sourcePhoto],
   );
 
   const activePhoto =
@@ -317,6 +340,9 @@ export function PhotoPreviewContent({ photo }) {
     if (!searchQuery.trim()) return previewItems;
     return previewItems.filter((item) => matchesQuery(item.name, searchQuery));
   }, [previewItems, searchQuery]);
+  useLayoutEffect(() => {
+    previewRef.current.querySelector(".photos-preview__thumbnail--selected")?.scrollIntoView?.({ block: "nearest" });
+  }, [activePhotoId, sidebarOpen]);
   const hasMedia = Boolean(activePhoto.url) && !mediaFailed;
 
   useEffect(() => {
@@ -326,7 +352,7 @@ export function PhotoPreviewContent({ photo }) {
     setFitMode(true);
     setRotation(0);
     setMediaDimensions(null);
-  }, [photoId, photoMediaType, photoUrl]);
+  }, [photoId, photoMediaType, photoUrl, gallery]);
 
   useEffect(() => {
     setMediaFailed(false);
@@ -361,23 +387,24 @@ export function PhotoPreviewContent({ photo }) {
   }, []);
 
   const handleFiles = useCallback((fileList) => {
-    const imageFiles = getImageFiles(fileList);
-    if (!imageFiles.length) {
-      if (fileList?.length) setActionNotice("Only image files can be added.");
+    const mediaFiles = getMediaFiles(fileList);
+    if (!mediaFiles.length) {
+      if (fileList?.length) setActionNotice("Choose an image or video file.");
       return;
     }
 
     if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
-      setActionNotice("Local image preview is unavailable in this browser.");
+      setActionNotice("Local media preview is unavailable in this browser.");
       return;
     }
 
-    const nextPhotos = imageFiles.map((file, index) => {
+    const nextPhotos = mediaFiles.map((file, index) => {
       const url = URL.createObjectURL(file);
       objectUrlsRef.current.add(url);
       return {
         id: `local:${Date.now()}:${index}:${file.name}`,
         name: file.name,
+        mediaType: file.type?.startsWith("video/") ? "video" : "image",
         url,
         file,
       };
@@ -386,7 +413,7 @@ export function PhotoPreviewContent({ photo }) {
     setDroppedPhotos((current) => [...current, ...nextPhotos]);
     handleSelectPhoto(nextPhotos[0].id);
     setSidebarOpen(true);
-    setActionNotice(`${nextPhotos.length} image${nextPhotos.length === 1 ? "" : "s"} added to Preview.`);
+    setActionNotice(`${nextPhotos.length} file${nextPhotos.length === 1 ? "" : "s"} added to Preview.`);
   }, [handleSelectPhoto]);
 
   const handleRotate = useCallback(() => {
@@ -401,16 +428,24 @@ export function PhotoPreviewContent({ photo }) {
   }, [mediaDimensions, rotation]);
 
   const handleKeyDown = useCallback((event) => {
+    if (event.target.closest?.("video") || event.nativeEvent.isComposing || event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.preventDefault();
       if (document.activeElement === searchInputRef.current) {
-        searchInputRef.current.blur();
+        event.currentTarget.focus();
       } else if (showInfo) {
         setShowInfo(false);
       }
       return;
     }
 
+    if (event.metaKey && !event.ctrlKey && !event.altKey && activePhoto.mediaType !== "video"
+      && ["+", "=", "-", "0"].includes(event.key) && !event.target.closest?.("input, textarea")) {
+      event.preventDefault();
+      setFitMode(false);
+      setZoom(value => event.key === "0" ? 1 : clampZoom(value + (event.key === "-" ? -0.25 : 0.25)));
+      return;
+    }
     if (
       event.target !== event.currentTarget &&
       event.target.closest?.("button, input")
@@ -418,6 +453,7 @@ export function PhotoPreviewContent({ photo }) {
 
     if (event.metaKey || event.ctrlKey || event.altKey) return;
 
+    if (activePhoto.mediaType === "video" && !["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End"].includes(event.key)) return;
     if (event.key === "+" || event.key === "=") {
       event.preventDefault();
       setFitMode(false);
@@ -447,7 +483,7 @@ export function PhotoPreviewContent({ photo }) {
               : (currentIndex + 1) % visibleItems.length;
       handleSelectPhoto(visibleItems[nextIndex].id);
     }
-  }, [activePhotoId, handleFit, handleRotate, handleSelectPhoto, showInfo, visibleItems]);
+  }, [activePhoto.mediaType, activePhotoId, handleFit, handleRotate, handleSelectPhoto, showInfo, visibleItems]);
 
   const handleShare = useCallback(async () => {
     if (!activePhoto.url) {
@@ -499,6 +535,8 @@ export function PhotoPreviewContent({ photo }) {
     <div
       className={`photos-preview${sidebarOpen ? " photos-preview--sidebar-open" : ""}`}
       tabIndex={0}
+      ref={previewRef}
+      data-initial-focus=""
       aria-label="Preview"
       onKeyDown={handleKeyDown}
       onDragOver={(event) => {
@@ -537,18 +575,20 @@ export function PhotoPreviewContent({ photo }) {
         <div className="photos-preview__toolbar-group photos-preview__toolbar-group--zoom">
           <PreviewIconButton
             Icon={FiMinus}
-            label="Zoom out"
+            label="Zoom out" disabled={activePhoto.mediaType === "video"}
             onClick={() => {
               setFitMode(false);
               setZoom((value) => clampZoom(value - 0.25));
             }}
           />
-          <span className="photos-preview__zoom-value" aria-live="polite">
+          <button className="photos-preview__zoom-value" aria-label="Actual Size" title="Actual Size (⌘0)"
+            aria-live="polite" disabled={zoom === 1 || activePhoto.mediaType === "video"}
+            onClick={() => { setFitMode(false); setZoom(1); }}>
             {Math.round(zoom * 100)}%
-          </span>
+          </button>
           <PreviewIconButton
             Icon={FiPlus}
-            label="Zoom in"
+            label="Zoom in" disabled={activePhoto.mediaType === "video"}
             onClick={() => {
               setFitMode(false);
               setZoom((value) => clampZoom(value + 0.25));
@@ -556,14 +596,14 @@ export function PhotoPreviewContent({ photo }) {
           />
           <PreviewIconButton
             Icon={FiMaximize}
-            label="Fit to window"
+            label="Fit to window" disabled={activePhoto.mediaType === "video"}
             active={fitMode}
             pressed
             onClick={handleFit}
           />
           <PreviewIconButton
             Icon={FiRotateCw}
-            label="Rotate Clockwise"
+            label="Rotate Clockwise" disabled={activePhoto.mediaType === "video"}
             onClick={handleRotate}
           />
         </div>
@@ -624,50 +664,28 @@ export function PhotoPreviewContent({ photo }) {
           className={`photos-preview__stage${dragActive ? " photos-preview__stage--drag-active" : ""}`}
           aria-label="Preview stage"
         >
-          {hasMedia ? (
-            activePhoto.mediaType === "video" ? (
-              <video
-                className="photos-preview__video"
-                src={activePhoto.url}
-                aria-label={activePhoto.name === "Preview" ? "Video preview" : activePhoto.name}
-                controls
-                playsInline
-                preload="metadata"
-                style={{
-                  objectFit: "contain",
-                  transform: `rotate(${rotation}deg) scale(${zoom})`,
-                }}
-                onLoadedMetadata={(event) => {
-                  const dimensions = {
-                    width: event.currentTarget.videoWidth,
-                    height: event.currentTarget.videoHeight,
-                  };
-                  setMediaDimensions(dimensions);
-                  if (fitMode) setZoom(getFitZoom(dimensions, stageRef.current, rotation));
-                }}
-                onError={() => setMediaFailed(true)}
-              />
-            ) : (
-              <img
-                className="photos-preview__image"
-                src={activePhoto.url}
-                alt={activePhoto.name === "Preview" ? "Photo preview" : activePhoto.name}
-                style={{
-                  objectFit: "contain",
-                  transform: `rotate(${rotation}deg) scale(${zoom})`,
-                }}
-                onLoad={(event) => {
-                  const dimensions = {
-                    width: event.currentTarget.naturalWidth,
-                    height: event.currentTarget.naturalHeight,
-                  };
-                  setMediaDimensions(dimensions);
-                  if (fitMode) setZoom(getFitZoom(dimensions, stageRef.current, rotation));
-                }}
-                onError={() => setMediaFailed(true)}
-                draggable="false"
-              />
-            )
+          {hasMedia && activePhoto.mediaType === "video" ? (
+            <MediaVideo key={activePhoto.id} item={activePhoto} className="photos-preview__video"
+              onLoadedMetadata={({ currentTarget }) => setMediaDimensions({
+                width: currentTarget.videoWidth, height: currentTarget.videoHeight,
+              })}
+              onError={() => setMediaFailed(true)} />
+          ) : hasMedia ? (
+            <PanImage zoom={zoom} rotation={rotation} onPinch={isActive ? pinch : undefined}
+              className="photos-preview__image"
+              src={activePhoto.url}
+              alt={activePhoto.name === "Preview" ? "Photo preview" : activePhoto.name}
+              onLoad={(event) => {
+                const dimensions = {
+                  width: event.currentTarget.naturalWidth,
+                  height: event.currentTarget.naturalHeight,
+                };
+                setMediaDimensions(dimensions);
+                if (fitMode) setZoom(getFitZoom(dimensions, stageRef.current, rotation));
+              }}
+              onError={() => setMediaFailed(true)}
+              draggable="false"
+            />
           ) : (
             <div className="photos-preview__fallback" role="status" aria-live="polite">
               <strong>Preview unavailable</strong>
@@ -678,11 +696,12 @@ export function PhotoPreviewContent({ photo }) {
                     : "This photo could not be loaded."
                   : "No photo is available to preview."}
               </p>
+              {activePhoto.url && <button type="button" onClick={() => setMediaFailed(false)}>Retry</button>}
             </div>
           )}
           {dragActive && (
             <div className="photos-preview__drop-hint" role="status">
-              Drop images to preview them
+              Drop images or videos to preview them
             </div>
           )}
         </main>
@@ -711,7 +730,7 @@ export function PhotoPreviewContent({ photo }) {
         ref={fileInputRef}
         className="photos-preview__file-input"
         type="file"
-        accept="image/*"
+        accept="image/*,video/*"
         multiple
         tabIndex={-1}
         aria-hidden="true"

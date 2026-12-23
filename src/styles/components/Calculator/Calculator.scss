@@ -1,27 +1,25 @@
-@use "../../base/variables" as *;
-@use "../../base/mixins" as *;
-
 .calculator {
-  width: 100%;
-  height: 100%;
+  width: 230px;
+  height: 408px;
+  max-width: 100%;
+  max-height: 100%;
 
-  background: #242424;
+  background: #1e1e1e;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   font-family: var(--system-font-family);
   border-radius: 10px;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: auto;
   position: relative;
-  @include top-highlight(0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 .calculator__header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 14px;
+  gap: 0;
+  padding: 8px 8px 8px 19px;
   cursor: default;
   -webkit-app-region: drag;
   -webkit-user-select: none;
@@ -37,22 +35,22 @@
   padding: 0;
   cursor: pointer;
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15);
-  outline: none;
+
   -webkit-app-region: no-drag;
 }
 
 .traffic-light--close {
-  background-color: $tl-close;
+  background-color: #ff5f56;
 }
 .traffic-light--close:active { background-color: #bf4942; }
 
 .traffic-light--minimize {
-  background-color: $tl-min;
+  background-color: #ffbd2e;
 }
 .traffic-light--minimize:active { background-color: #bf8e22; }
 
 .traffic-light--disabled {
-  background-color: #4d4d4d;
+  background-color: #404040;
   cursor: default;
   box-shadow: none;
 }
@@ -64,39 +62,46 @@
   flex-direction: column;
   justify-content: flex-end;
   align-items: flex-end;
-  padding: 0 16px 8px;
+  padding: 0 11px 10px;
 }
 
 .calculator__history {
   font-size: 13px;
   color: #8e8e93;
   min-height: 16px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   margin-bottom: 2px;
 }
 
 .calculator__value {
-  font-size: 42px;
-  font-weight: 300;
-  color: #ffffff;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-weight: 400;
+  color: #dedede;
   line-height: 1;
-  word-break: break-all;
+
   text-align: right;
-  letter-spacing: -1px;
+  letter-spacing: -0.5px;
 }
 
 .calculator__buttons {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  grid-gap: 8px; /* Расстояние между кнопками */
-  padding: 0 12px 12px;
+  gap: 6px;
+  padding: 0 10px 11px;
 }
 
 .calc__btn {
+  padding: 0;
   aspect-ratio: 1;
+  box-shadow: inset 0 0 0 1px #ffffff20;
   border: none;
   border-radius: 50%;
-  font-size: 20px;
-  font-weight: 400;
+  font: 500 21px/1 var(--system-font-family);
   cursor: default;
   transition: filter 0.1s ease, background-color 0.1s ease;
   display: flex;
@@ -111,15 +116,15 @@
 
 /* Числовые кнопки */
 .calc__btn:not(.calc__btn--function):not(.calc__btn--operator) {
-  background: #333333;
+  background: #494949;
   color: #ffffff;
 }
 
 /* Функции (AC, +/-, %) */
 .calc__btn--function {
-  background: #a5a5a5;
-  color: #000000;
-  font-size: 18px;
+  background: #747474;
+  color: #ffffff;
+  font-size: 21px;
 }
 .calc__btn--function:active {
   filter: brightness(0.8);
@@ -127,29 +132,33 @@
 
 /* Операторы (÷, ×, -, +, =) */
 .calc__btn--operator {
-  background: #ff9f0a;
+  background: #ff9000;
   color: #ffffff;
-  font-size: 24px;
-  font-weight: 500;
+  font-size: 27px;
+  font-weight: 400;
 }
 .calc__btn--operator.calc__btn--active {
   background: #ffffff;
-  color: #ff9f0a;
+  color: #ff9500;
 }
 
-/* Большая кнопка 0 */
-.calc__btn--large {
-  grid-column: span 2;
-  aspect-ratio: auto;
-  border-radius: 40px;
-  justify-content: flex-start;
-  padding-left: 18px; /* Сдвиг нуля, чтобы он визуально был под кнопкой 1 */
+.calculator button:focus-visible {
+  outline: 2px solid #3496ff;
+  outline-offset: 1px;
+}
+
+.calc__btn:hover:not(:active) {
+  filter: brightness(1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calculator button { transition: none; }
 }
 
 /* Светлая тема */
 .light-theme .calculator {
   background: #f3f3f3;
-  @include top-highlight(0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 
 .light-theme .calculator__value {
@@ -172,5 +181,85 @@
 }
 
 .light-theme .calc__btn--function {
+  color: #111;
   background: #e0e0e0;
+}
+
+.calculator-traffic-lights { display: flex; gap: 9px; }
+.calculator__tool {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  width: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  border: 1px solid var(--border-light);
+  color: var(--text-primary);
+  box-shadow: inset 0 1px 0 #8882;
+  cursor: default;
+  &:first-of-type { width: 40px; border-radius: 20px; margin-left: 26px; }
+  &:last-of-type { margin-left: auto; }
+  &:hover { background: var(--control-hover); }
+  &:active, &[aria-expanded=true] { background: var(--control-pressed); }
+}
+.calculator__popover {
+  position: absolute;
+  top: 48px;
+  inset-inline: 10px;
+  z-index: 2;
+  max-height: 68%;
+  overflow: auto;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-edge);
+  background: var(--glass-sheen), var(--glass-tint);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-shadow);
+  color: var(--text-primary);
+  font: 13px/1.35 var(--system-font-family);
+  strong, p { display: block; padding: 6px 9px; }
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 7px 9px;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+    background: transparent;
+    border: none;
+    color: inherit;
+    border-radius: 10px;
+    &:hover { color: white; background: #066bd7; }
+    &:active { background: #0058ad; }
+  }
+}
+.calculator__functions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 0 10px 6px;
+  button {
+    color: var(--text-primary);
+    background: var(--control-hover);
+    border: 1px solid var(--border-light);
+    border-radius: 16px;
+    height: 26px;
+    &:hover { background: var(--control-pressed); }
+    &:active { filter: brightness(1.4); }
+  }
+}
+
+.calc__btn[aria-label="+/−"] {
+  font-size: 23px;
+  sup, sub { font-size: 14px; position: relative; }
+  sup { top: -4px; left: 2px; }
+  sub { top: 5px; right: 2px; }
+}
+
+.calculator:has(.calculator__functions) {
+  .calculator__display { padding-bottom: 4px; }
 }

@@ -21,7 +21,11 @@ let PhotoCard;
 let PhotoSection;
 let PhotoPreviewContent;
 let PhotosContent;
-let photoCatalog;
+let PhotosLibrary;
+const catalog = Array.from({ length: 6 }, (_, index) => ({
+  id: String(index), name: `fixture-${index}.webp`, url: `/fixture-${index}.webp`,
+}));
+const library = { catalog, sections: [{ id: "sample", label: "Sample", photos: catalog }] };
 let photosStyle;
 let dom;
 const mountedRoots = [];
@@ -47,13 +51,9 @@ before(async () => {
   ({ PhotoSection } = await vite.ssrLoadModule(
     "/src/features/photos/PhotoSection.jsx",
   ));
-  ({ PhotosContent } = await vite.ssrLoadModule(
+  ({ PhotosContent, PhotosLibrary } = await vite.ssrLoadModule(
     "/src/features/photos/PhotosContent.jsx",
   ));
-  ({ photoCatalog } = await vite.ssrLoadModule(
-    "/src/features/photos/photoCatalog.js",
-  ));
-
   photosStyle = document.createElement("style");
   photosStyle.textContent = compile(
     `${projectRoot}src/styles/components/Photos/Photos.scss`,
@@ -202,7 +202,6 @@ test("keeps modified-click selection while opening the complete photo on double-
 
   assert.equal(card.getAttribute("aria-pressed"), "true");
   assert.deepEqual(openAppCalls, [[`preview:${photo.id}`, "Preview", photo]]);
-
   await unmountRendered({ container, root });
 });
 
@@ -407,6 +406,11 @@ test("replaces an image-error event with the local preview fallback", async () =
   assert.ok(fallback);
   assert.match(fallback.textContent, /Preview unavailable/);
   assert.match(fallback.textContent, /This photo could not be loaded\./);
+
+  await act(async () => fallback.querySelector("button").click());
+  assert.equal(rendered.container.querySelector(".photos-preview__image").getAttribute("src"),
+    "/between-us/assets/broken.webp");
+  assert.equal(rendered.container.querySelector(".photos-preview__fallback"), null);
 
   await unmountRendered(rendered);
 });
@@ -998,7 +1002,9 @@ test("Photos Sass disables preview transitions for reduced motion", () => {
   );
 });
 
-test("drags the oversized Photos window within a small landscape viewport", async () => {
+for (const width of [600, 980]) {
+test(`Photos pointer drag keeps the full ${width}px window inside a smaller desktop`, async () => {
+  Object.defineProperty(browserWindow, "innerHeight", { configurable: true, value: 650 });
   Object.defineProperty(browserWindow, "innerWidth", {
     configurable: true,
     value: 812,
@@ -1011,7 +1017,7 @@ test("drags the oversized Photos window within a small landscape viewport", asyn
         React.createElement(
           AppWindow,
           {
-            win: { id: "photos", x: 120, y: 64, width: 980, height: 650, zIndex: 101 },
+            win: { id: "photos", x: 120, y: 64, width, height: 350, zIndex: 101 },
             isActive: true,
             onClose: () => {},
             onMinimize: () => {},
@@ -1028,35 +1034,77 @@ test("drags the oversized Photos window within a small landscape viewport", asyn
     });
 
     const appWindow = container.querySelector(".app-window");
-    appWindow.getBoundingClientRect = () => ({
-      left: 120,
-      top: 64,
-      width: 980,
-      height: 650,
-    });
     const titlebar = container.querySelector(".photos-window-header");
 
     await act(async () => {
       titlebar.dispatchEvent(pointerEvent("pointerdown", 140, 80));
       document.dispatchEvent(pointerEvent("pointermove", 220, 80));
     });
-    assert.equal(appWindow.style.transform, "translate3d(200px, 64px, 0)");
+    assert.equal(appWindow.style.transform, width === 980 ? "translate3d(0px, 64px, 0)" : "translate3d(200px, 64px, 0)");
 
     await act(async () => {
       document.dispatchEvent(pointerEvent("pointermove", 2000, 80));
     });
-    assert.equal(appWindow.style.transform, "translate3d(732px, 64px, 0)");
+    assert.equal(appWindow.style.transform, width === 980 ? "translate3d(0px, 64px, 0)" : "translate3d(212px, 64px, 0)");
 
     await act(async () => {
       document.dispatchEvent(pointerEvent("pointermove", -1000, 80));
     });
-    assert.equal(appWindow.style.transform, "translate3d(-168px, 64px, 0)");
+    assert.equal(appWindow.style.transform, "translate3d(0px, 64px, 0)");
 
     await act(async () => {
       document.dispatchEvent(pointerEvent("pointerup", -1000, 80));
     });
-    assert.equal(appWindow.style.transform, "translate3d(-168px, 64px, 0)");
+    assert.equal(appWindow.style.transform, "translate3d(0px, 64px, 0)");
   } finally {
     delete browserWindow.innerWidth;
+    delete browserWindow.innerHeight;
   }
+});
+}
+
+test("Photos selects a range from the last anchor and navigates the displayed timeline", async () => {
+  const { container, root } = createMountedRoot();
+  await act(async () => root.render(React.createElement(PhotosLibrary, { library })));
+  await act(async () => container.querySelectorAll(".photos-segment")[1].click());
+  const cards = [...container.querySelectorAll(".photos-card")];
+  const click = (index, options = {}) => act(async () => {
+    cards[index].dispatchEvent(new browserWindow.MouseEvent("click", { bubbles: true, ...options }));
+  });
+  await click(0);
+  await click(2, { metaKey: true });
+  assert.equal(container.querySelectorAll(".photos-card--selected").length, 2);
+  await click(5, { shiftKey: true });
+  assert.deepEqual(cards.filter(card => card.getAttribute("aria-pressed") === "true").map(card => cards.indexOf(card)), [2, 3, 4, 5]);
+  await act(async () => cards[2].dispatchEvent(new browserWindow.MouseEvent("dblclick", { bubbles: true })));
+  const press = key => act(async () => {
+    container.querySelector(".photos-detail").dispatchEvent(new browserWindow.KeyboardEvent("keydown", { key, bubbles: true }));
+  });
+  await press("ArrowRight");
+  assert.equal(container.querySelector(".photos-detail img").src, cards[3].querySelector("img").src);
+  await press("Escape");
+  assert.equal(document.activeElement, cards[3]);
+  assert.equal(cards[3].getAttribute("aria-pressed"), "true");
+  await unmountRendered({ container, root });
+});
+
+test("filmstrip selects the current photo and Escape stops the slideshow before returning to grid", async () => {
+  const { container, root } = createMountedRoot();
+  await act(async () => root.render(React.createElement(PhotosLibrary, { library })));
+  const cards = container.querySelectorAll(".photos-card");
+  await act(async () => cards[0].dispatchEvent(new browserWindow.MouseEvent("dblclick", { bubbles: true })));
+  const strip = container.querySelectorAll(".photos-filmstrip button");
+  assert.equal(strip.length, cards.length);
+  await act(async () => strip[1].click());
+  assert.equal(container.querySelector(".photos-detail img").src, cards[1].querySelector("img").src);
+  await act(async () => container.querySelector('[aria-label="Start slideshow"]').click());
+  assert.ok(container.querySelector('[aria-label="Stop slideshow"]'));
+  const escape = () => act(async () => container.querySelector(".photos-detail").dispatchEvent(
+    new browserWindow.KeyboardEvent("keydown", { bubbles: true, key: "Escape" }),
+  ));
+  await escape();
+  assert.ok(container.querySelector('[aria-label="Start slideshow"]'));
+  await escape();
+  assert.equal(document.activeElement, cards[1]);
+  await unmountRendered({ container, root });
 });

@@ -7,6 +7,7 @@ export function PhotoSection({
   onTogglePhoto,
   onToggleFavorite,
   onDoubleClickPhoto,
+  onPhotoMenu,
 }) {
   return (
     <section id={`photos-section-${section.id}`} className="photos-section">
@@ -21,6 +22,7 @@ export function PhotoSection({
             onToggle={onTogglePhoto}
             onToggleFavorite={onToggleFavorite}
             onDoubleClick={onDoubleClickPhoto}
+            onContextMenu={onPhotoMenu}
           />
         ))}
       </div>

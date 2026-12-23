@@ -1,9 +1,6 @@
-import { createContext, useContext, useMemo, useCallback, useRef, useReducer, useLayoutEffect } from "react";
-import {
-  DOCK_HEIGHT,
-  getInitialWindowBounds,
-  MENU_BAR_HEIGHT,
-} from "@/core/constants/positions";
+import { createContext, useContext, useMemo, useState, useReducer, useLayoutEffect } from "react";
+import { readViewport, fitWindow, centerWindow } from "@/windows/AppWindow/windowGeometry";
+import { getInitialWindowBounds } from "@/core/constants/positions";
 
 const WindowManagerContext = createContext(null);
 
@@ -32,344 +29,163 @@ export function getNextWindowZIndexState(windows, zCounter) {
   };
 }
 
-// Акции для reducer
-const WINDOW_ACTIONS = {
-  OPEN: 'OPEN',
-  CLOSE: 'CLOSE',
-  MINIMIZE: 'MINIMIZE',
-  MAXIMIZE: 'MAXIMIZE',
-  FOCUS: 'FOCUS',
-  UPDATE_POSITION: 'UPDATE_POSITION',
-  UPDATE_SIZE: 'UPDATE_SIZE',
-};
+function nextActive(state, removedId) {
+  if (state.activeWin !== removedId) return state.activeWin;
+  let next = null;
+  for (const candidate of state.windows) {
+    if (candidate.id === removedId || state.minimizedApps.has(candidate.id)) continue;
+    if (!next || candidate.zIndex > next.zIndex) next = candidate;
+  }
+  return next?.id ?? null;
+}
 
-// Reducer для управления состоянием окон
 export function windowReducer(state, action) {
+  const { appId } = action.payload;
   switch (action.type) {
-    case WINDOW_ACTIONS.OPEN: {
-      const { appId, appName, position, viewport } = action.payload;
-      const { payload } = action.payload;
-      const shouldMaximize = payload?.maximize === true;
-      const vw = viewport?.width ?? (typeof window !== "undefined" ? window.innerWidth : 1280);
-      const vh = viewport?.height ?? (typeof window !== "undefined" ? window.innerHeight : 800);
-      const maximizedBounds = {
-        x: 0,
-        y: MENU_BAR_HEIGHT,
-        width: vw,
-        height: vh - MENU_BAR_HEIGHT - DOCK_HEIGHT,
-      };
-      const existing = state.windows.find(w => w.id === appId);
-      if (existing) {
-        const nextZIndexState = getNextWindowZIndexState(state.windows, state.zCounter);
-        const newMinimizedApps = new Set(state.minimizedApps);
-        newMinimizedApps.delete(appId);
-        const isAlreadyMaximized = existing.x === 0 && existing.y === MENU_BAR_HEIGHT;
-        const nextWindowStates = shouldMaximize && !isAlreadyMaximized
-          ? {
-              ...state.windowStates,
-              [appId]: { x: existing.x, y: existing.y, w: existing.width, h: existing.height },
-            }
-          : state.windowStates;
-        return {
-          ...state,
-          windowStates: nextWindowStates,
-          windows: nextZIndexState.windows.map(window => (
-            window.id === appId
-              ? {
-                  ...window,
-                  zIndex: nextZIndexState.zIndex,
-                  ...(shouldMaximize ? maximizedBounds : {}),
-                  ...(payload === undefined ? {} : { payload }),
-                }
-              : window
-          )),
-          activeWin: appId,
-          minimizedApps: newMinimizedApps,
-          zCounter: nextZIndexState.zIndex,
-        };
-      }
-      
+    case "OPEN": {
+      const { appName, position, payload, viewport } = action.payload;
+      const existing = state.windows.some(win => win.id === appId);
+      const { windows, zIndex } = getNextWindowZIndexState(state.windows, state.zCounter);
+      const minimizedApps = new Set(state.minimizedApps);
+      minimizedApps.delete(appId);
+      const updates = payload === undefined ? { zIndex } : { zIndex, payload };
+      if (payload?.maximize) Object.assign(updates, { isMaximized: true, layout: undefined });
       const p = position || getInitialWindowBounds(appId, viewport?.width, viewport?.height);
-      const nextZIndexState = getNextWindowZIndexState(state.windows, state.zCounter);
-      const newZIndex = nextZIndexState.zIndex;
-      const nextWindowStates = shouldMaximize
-        ? {
-            ...state.windowStates,
-            [appId]: { x: p.x, y: p.y, w: p.w, h: p.h },
-          }
-        : state.windowStates;
-      
       return {
         ...state,
-        windowStates: nextWindowStates,
-        windows: [
-          ...nextZIndexState.windows,
-          {
-            id: appId,
-            title: appName || appId,
-            x: shouldMaximize ? maximizedBounds.x : p.x,
-            y: shouldMaximize ? maximizedBounds.y : p.y,
-            width: shouldMaximize ? maximizedBounds.width : p.w,
-            height: shouldMaximize ? maximizedBounds.height : p.h,
-            zIndex: newZIndex,
-            ...(payload === undefined ? {} : { payload }),
-          },
-        ],
-        openApps: state.openApps.includes(appId) ? state.openApps : [...state.openApps, appId],
+        windows: existing
+          ? windows.map(win => win.id === appId ? { ...win, ...updates } : win)
+          : [...windows, {
+              id: appId, title: appName || appId,
+              x: p.x, y: p.y, width: p.w, height: p.h,
+              isMaximized: false, ...updates,
+            }],
+        openApps: existing ? state.openApps : [...state.openApps, appId],
+        minimizedApps,
         activeWin: appId,
-        zCounter: newZIndex,
+        zCounter: zIndex,
       };
     }
-    
-    case WINDOW_ACTIONS.CLOSE: {
-      const { appId } = action.payload;
-      const newMinimizedApps = new Set(state.minimizedApps);
-      newMinimizedApps.delete(appId);
-      
+
+    case "CLOSE": {
+      const minimizedApps = new Set(state.minimizedApps);
+      minimizedApps.delete(appId);
       return {
         ...state,
-        windows: state.windows.filter(w => w.id !== appId),
+        windows: state.windows.filter(win => win.id !== appId),
         openApps: state.openApps.filter(id => id !== appId),
-        minimizedApps: newMinimizedApps,
-        activeWin: state.activeWin === appId ? null : state.activeWin,
+        minimizedApps,
+        activeWin: nextActive(state, appId),
       };
     }
-    
-    case WINDOW_ACTIONS.MINIMIZE: {
-      const { appId } = action.payload;
-      const newMinimizedApps = new Set(state.minimizedApps);
-      newMinimizedApps.add(appId);
-      
+
+    case "MINIMIZE":
+      if (!state.openApps.includes(appId)) return state;
       return {
         ...state,
-        minimizedApps: newMinimizedApps,
-        activeWin: state.activeWin === appId ? null : state.activeWin,
+        minimizedApps: new Set(state.minimizedApps).add(appId),
+        activeWin: nextActive(state, appId),
       };
-    }
-    
-    case WINDOW_ACTIONS.MAXIMIZE: {
-      const { appId, windowStates } = action.payload;
-      const knownWindowStates = { ...state.windowStates, ...windowStates };
-      const win = state.windows.find(w => w.id === appId);
-      if (!win) return state;
 
-      
-      const isMaximized = win.x === 0 && win.y === MENU_BAR_HEIGHT;
-
-      if (isMaximized) {
-        const saved = knownWindowStates[appId];
-        if (!saved) return state;
-        
-        return {
-          ...state,
-          windows: state.windows.map(w => 
-            w.id === appId 
-              ? { ...w, x: saved.x, y: saved.y, width: saved.w, height: saved.h } 
-              : w
-          ),
-        };
-      } else {
-        const newWindowStates = {
-          ...knownWindowStates,
-          [appId]: { x: win.x, y: win.y, w: win.width, h: win.height },
-        };
-        
-        return {
-          ...state,
-          windowStates: newWindowStates,
-          windows: state.windows.map(w =>
-            w.id === appId
-              ? { 
-                  ...w, 
-                  x: 0, 
-                  y: MENU_BAR_HEIGHT,
-                  width: window.innerWidth,
-                  height: window.innerHeight - MENU_BAR_HEIGHT - DOCK_HEIGHT
-                }
-              : w
-          ),
-        };
-      }
-    }
-    
-    case WINDOW_ACTIONS.FOCUS: {
-      const { appId } = action.payload;
-      if (state.activeWin === appId) return state;
-      
-      const nextZIndexState = getNextWindowZIndexState(state.windows, state.zCounter);
-      const target = nextZIndexState.windows.find(w => w.id === appId);
-      if (!target || target.zIndex === nextZIndexState.zIndex) return state;
-      
+    case "CENTER":
       return {
         ...state,
-        windows: nextZIndexState.windows.map(w => 
-          w.id === appId ? { ...w, zIndex: nextZIndexState.zIndex } : w
-        ),
+        windows: state.windows.map(win => win.id === appId ? centerWindow(win, action.payload.viewport) : win),
+      };
+
+    case "LAYOUT":
+    case "MAXIMIZE":
+      if (appId === "calculator") return state;
+      return {
+        ...state,
+        windows: state.windows.map(win => {
+          if (win.id !== appId) return win;
+          const layout = action.payload.layout;
+          if (appId === "music" && layout === "mini") {
+            if (win.layout === "mini") return win;
+            const { x, y, isMaximized } = win;
+            return { ...win, layout, isMaximized: false, restore: { x, y, isMaximized, layout: win.layout } };
+          }
+          if (win.layout === "mini") {
+            const { restore, ...current } = win;
+            if (!layout) return { ...current, ...restore };
+            return { ...current, ...restore, layout, isMaximized: true };
+          }
+          return { ...win, layout,
+            isMaximized: action.type === "LAYOUT" ? Boolean(layout) : !win.isMaximized };
+        }),
+      };
+
+    case "UPDATE_RECT":
+      return {
+        ...state,
+        windows: state.windows.map(win => win.id === appId && !win.isMaximized
+          ? { ...win, ...action.payload.rect }
+          : win),
+      };
+
+    case "DESKTOP":
+      return { ...state, activeWin: null };
+
+    case "FOCUS": {
+      if (state.activeWin === appId || state.minimizedApps.has(appId) || !state.openApps.includes(appId)) return state;
+      const { windows, zIndex } = getNextWindowZIndexState(state.windows, state.zCounter);
+      return {
+        ...state,
+        windows: windows.map(win => win.id === appId ? { ...win, zIndex } : win),
         activeWin: appId,
-        zCounter: nextZIndexState.zIndex,
+        zCounter: zIndex,
       };
     }
-    
-    case WINDOW_ACTIONS.UPDATE_POSITION: {
-      const { appId, x, y } = action.payload;
-      return {
-        ...state,
-        windows: state.windows.map(w => 
-          w.id === appId ? { ...w, x, y } : w
-        ),
-      };
-    }
-    
-    case WINDOW_ACTIONS.UPDATE_SIZE: {
-      const { appId, width, height } = action.payload;
-      return {
-        ...state,
-        windows: state.windows.map(w => 
-          w.id === appId ? { ...w, width, height } : w
-        ),
-      };
-    }
-    
-    case 'BATCH_UPDATE': {
-      const { windows } = action.payload;
-      return {
-        ...state,
-        windows,
-      };
-    }
-    
+
     default:
       return state;
   }
 }
 
-// Ленивая инициализация initialState для производительности
-// ✅ Стабильный Set через функцию для избежания лишних ререндеров
-function getInitialState() {
-  return {
+export function WindowManagerProvider({ children, dockSpace = 80 }) {
+  const [state, dispatch] = useReducer(windowReducer, {
     windows: [],
     openApps: [],
     activeWin: null,
-    minimizedApps: Object.freeze(new Set()),
-    windowStates: {},
-    zCounter: 100,
-  };
-}
-
-export function WindowManagerProvider({ children }) {
-  const [state, dispatch] = useReducer(windowReducer, null, getInitialState);
-  const focusTimeoutRef = useRef(null);
-  const activeWinRef = useRef(state.activeWin);
-
-  // ✅ Обновляем ref при каждом изменении state.activeWin
-  activeWinRef.current = state.activeWin;
-
-  // Мемоизированный фокус без лишних обновлений
-  // ✅ Используем ref вместо зависимостей для избежания пересоздания функции
-  const focusWindow = useCallback((appId) => {
-    if (focusTimeoutRef.current) {
-      cancelAnimationFrame(focusTimeoutRef.current);
-      focusTimeoutRef.current = null;
-    }
-
-    if (activeWinRef.current === appId) return;
-
-    focusTimeoutRef.current = requestAnimationFrame(() => {
-      focusTimeoutRef.current = null;
-      dispatch({ type: WINDOW_ACTIONS.FOCUS, payload: { appId } });
-    });
-  }, []);
-
-  const openApp = useCallback((appId, appName, payload) => {
-    const actionPayload = {
-      appId,
-      appName,
-      viewport: typeof window === "undefined"
-        ? undefined
-        : { width: window.innerWidth, height: window.innerHeight },
-    };
-    if (payload !== undefined) actionPayload.payload = payload;
-
-    if (state.minimizedApps.has(appId)) {
-      dispatch({ type: WINDOW_ACTIONS.MINIMIZE, payload: { appId } });
-      // Удаляем из minimizedApps
-      dispatch({ 
-        type: WINDOW_ACTIONS.OPEN, 
-        payload: actionPayload
-      });
-      focusWindow(appId);
-      return;
-    }
-
-    dispatch({ 
-      type: WINDOW_ACTIONS.OPEN, 
-      payload: actionPayload
-    });
-    
-    if (!state.openApps.includes(appId)) {
-      // Только добавляем в openApps если еще нет
-      // Это обрабатывается внутри reducer
-    }
-    
-    focusWindow(appId);
-  }, [state.minimizedApps, state.openApps, focusWindow]);
-
-  const closeWindow = useCallback((appId) => {
-    dispatch({ type: WINDOW_ACTIONS.CLOSE, payload: { appId } });
-  }, []);
-
-  const minimizeWindow = useCallback((appId) => {
-    dispatch({ type: WINDOW_ACTIONS.MINIMIZE, payload: { appId } });
-  }, []);
-
-  // ✅ Убрали state.windowStates из зависимостей — используем ref
-  const windowStatesRef = useRef(state.windowStates);
+    minimizedApps: new Set(),
+    zCounter: APP_WINDOW_Z_INDEX_MIN,
+  });
+  const [viewport, setViewport] = useState(readViewport);
   useLayoutEffect(() => {
-    windowStatesRef.current = state.windowStates;
-  }, [state.windowStates]);
-
-  const maximizeWindow = useCallback((appId) => {
-    dispatch({ 
-      type: WINDOW_ACTIONS.MAXIMIZE, 
-      payload: { appId, windowStates: windowStatesRef.current } 
-    });
+    const resize = () => setViewport(readViewport());
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
   }, []);
 
-  // Стабильный value объект для контекста
+  // Zoom and temporary viewport constraints never overwrite the user's rectangle.
+  const windows = useMemo(() =>
+    state.windows.map(win => fitWindow(win, { ...viewport, dockSpace })),
+    [state.windows, viewport, dockSpace],
+  );
+  const actions = useMemo(() => ({
+    openApp: (appId, appName, payload) => {
+      const viewport = readViewport();
+      setViewport(viewport);
+      dispatch({ type: "OPEN", payload: { appId, appName, payload, viewport } });
+    },
+    closeWindow: appId => dispatch({ type: "CLOSE", payload: { appId } }),
+    minimizeWindow: appId => dispatch({ type: "MINIMIZE", payload: { appId } }),
+    layoutWindow: (appId, layout) => dispatch(layout === "center"
+      ? { type: "CENTER", payload: { appId, viewport: { ...readViewport(), dockSpace } } }
+      : { type: "LAYOUT", payload: { appId, layout } }),
+    maximizeWindow: appId => dispatch({ type: "MAXIMIZE", payload: { appId } }),
+    focusDesktop: () => dispatch({ type: "DESKTOP", payload: {} }),
+    focusWindow: appId => dispatch({ type: "FOCUS", payload: { appId } }),
+    updateWindowRect: (appId, rect) => dispatch({ type: "UPDATE_RECT", payload: { appId, rect } }),
+  }), [dockSpace]);
   const value = useMemo(() => ({
-    windows: state.windows,
+    windows, dockSpace,
     openApps: state.openApps,
     activeWin: state.activeWin,
     minimizedApps: state.minimizedApps,
-    windowStates: state.windowStates,
-    openApp,
-    closeWindow,
-    minimizeWindow,
-    maximizeWindow,
-    focusWindow,
-    setActiveWin: (id) => dispatch({ type: WINDOW_ACTIONS.FOCUS, payload: { appId: id } }),
-    setWindows: (updater) => {
-      // Поддержка для обратной совместимости
-      if (typeof updater === 'function') {
-        const newWindows = updater(state.windows);
-        dispatch({ 
-          type: 'BATCH_UPDATE', 
-          payload: { windows: newWindows } 
-        });
-      }
-    },
-  }), [
-    state.windows,
-    state.openApps,
-    state.activeWin,
-    state.minimizedApps,
-    state.windowStates,
-    openApp,
-    closeWindow,
-    minimizeWindow,
-    maximizeWindow,
-    focusWindow,
-  ]);
+    ...actions,
+  }), [windows, state, actions, dockSpace]);
 
   return (
     <WindowManagerContext.Provider value={value}>

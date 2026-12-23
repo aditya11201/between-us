@@ -1,36 +1,26 @@
 @use "../../base/variables" as *;
-@use "../../base/mixins" as *;
 
 .app-window {
   position: fixed;
   display: flex;
   flex-direction: column;
-  @include glass-dark(rgba(25, 25, 28, 0.88), 40px, 0.1, true);
+  background: var(--glass-sheen), var(--frame-tint);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--frame-edge);
+  font: 400 13px var(--system-font-family);
+  letter-spacing: normal;
   border-radius: 20px;
   overflow: hidden;
   backface-visibility: hidden;
   
-  // GPU acceleration
-  transform: translateZ(0);
-  will-change: transform;
-
-  // ✅ Плавный transition для transform — как на macweb.app
-  transition: transform 0.08s $easing-ease-out;
-
   &--active {
-    border-color: $white-10;
-    // ponytail: no window shadows anywhere — active matches dragging/inactive
-    box-shadow: none;
-
-    &.app-window--resizing {
-      border-color: rgba(255, 255, 255, 0.18);
-      box-shadow: none;
-    }
+    box-shadow: var(--frame-shadow);
   }
 
   &--inactive {
-    @include glass-dark(rgba(25, 25, 28, 0.75), 30px, 0.05, false);
-    box-shadow: none;
+    border-color: var(--border-light);
+    box-shadow: var(--frame-shadow-inactive);
   }
 
   &__content {
@@ -40,54 +30,11 @@
     contain: layout style paint;
   }
 
-  // Анимация разворачивания/сворачивания
-  transition:
-    opacity .28s $easing-ease-out,
-    scale .28s $easing-ease-out,
-    transform 0.08s $easing-ease-out;
-
   &--minimized {
     opacity: 0;
-    scale: 0.6;
     pointer-events: none;
+    visibility: hidden;
   }
-
-  &--animating {
-    transition:
-      transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94),
-      width 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94),
-      height 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94) !important;
-  }
-  
-  // ✅ Убираем transition во время drag для мгновенной реакции
-  &--dragging {
-    transition: none !important;
-  }
-}
-  
-// ═══════════════════════════════════════════════════════════════════
-// Drag & Resize — оптимизация производительности
-// ═══════════════════════════════════════════════════════════════════
-.app-window--dragging {
-  box-shadow: none !important;
-  
-  // GPU acceleration
-  will-change: transform;
-  
-  .app-window__content {
-    opacity: 0.92;
-  }
-}
-
-.app-window--resizing {
-  opacity: 0.85;
-  pointer-events: none;
-
-  .app-window__content {
-    filter: blur(0.5px);
-  }
-
-  box-shadow: none !important;
 }
 
 .title-bar {

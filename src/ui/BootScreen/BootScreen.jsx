@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import AppleLogo from "@/assets/icons/preloader/Apple_Logo_Test.svg";
+import AppleIcon from "../AppleIcon";
 import startupAudioUrl from "@/assets/audio/apple-mac-startup-soundchime.mp3";
 
 // ════════════════════════════════════════════════════════════
@@ -164,14 +164,7 @@ export default function BootScreen({ onComplete, autoStart = false }) {
           onClick={() => startBootRef.current?.()}
           disabled={isStarted || autoStart}
         >
-          <img
-            src={AppleLogo}
-            alt="Apple Logo"
-            className="apple-logo"
-            draggable={false}
-            fetchPriority="high"
-            decoding="async"
-          />
+          <AppleIcon size={104} />
         </button>
 
         {showProgress && (

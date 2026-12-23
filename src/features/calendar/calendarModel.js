@@ -85,3 +85,44 @@ export function getEventsForDate(events, dateKey) {
 
   return [...exactEvents, ...recurringEvents];
 }
+
+export function stepPeriod(date, view, direction) {
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  if (view === "Day" || view === "Week") {
+    return new Date(year, month, date.getDate() + direction * (view === "Week" ? 7 : 1));
+  }
+  const targetMonth = month + direction * (view === "Year" ? 12 : 1);
+  const lastDay = new Date(year, targetMonth + 1, 0).getDate();
+  return new Date(year, targetMonth, Math.min(lastDay, date.getDate()));
+}
+
+export function calendarDays(date, view) {
+  if (view === "Day") return [date];
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const first = view === "Week" ? date : new Date(year, month, 1);
+  const start = first.getDate() - first.getDay();
+  return Array.from({ length: view === "Week" ? 7 : 42 }, (_, i) => new Date(year, month, start + i));
+}
+
+export function searchEvents(events, query, year) {
+  const term = query.trim().toLowerCase();
+  if (!term) return [];
+  const results = [];
+  for (const [key, items] of Object.entries(events)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
+    const [sourceYear, month, day] = key.split("-").map(Number);
+    for (const event of items) {
+      if (!event.text.toLowerCase().includes(term)) continue;
+      let date = new Date(sourceYear, month - 1, day);
+      if (date.getMonth() !== month - 1 || date.getDate() !== day) continue;
+      if (event.repeatYearly && year > sourceYear) {
+        const occurrence = new Date(year, month - 1, day);
+        if (occurrence.getMonth() === month - 1) date = occurrence;
+      }
+      results.push({ date, event });
+    }
+  }
+  return results.sort((a, b) => a.date - b.date);
+}

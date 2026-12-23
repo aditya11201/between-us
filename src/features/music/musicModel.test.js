@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   PLAYLISTS_STORAGE_KEY,
   PLAYER_STORAGE_KEY,
+  editQueue, shuffleQueue,
   addSongToPlaylist,
   createPlaylist,
   deletePlaylist,
@@ -221,4 +222,23 @@ test("flags empty-src templates as unplayable", () => {
   assert.equal(isPlayable({ src: "  " }), false);
   assert.equal(isPlayable(null), false);
   assert.throws(() => validateMusicCatalog([{ ...songs[0], id: "empty-src", src: "" }]), /audio/i);
+});
+
+test("shuffle preserves the current song and lists each remaining song once", () => {
+  const queue = shuffleQueue(songs, songs[1].id, () => 0);
+  assert.equal(queue[0], songs[1]);
+  assert.equal(new Set(queue).size, songs.length);
+  assert.deepEqual(new Set(queue), new Set(songs));
+});
+
+test("queue edits move one song, keep playback order and clear only upcoming songs", () => {
+  const current = songs[0];
+  const first = editQueue(songs, current.id, "next", songs[2]);
+  assert.deepEqual(first, [current, songs[2], songs[1]]);
+  assert.equal(getNextSong(first, current.id), songs[2]);
+  assert.equal(getPreviousAction(first, songs[2].id, 0).song, current);
+  assert.deepEqual(editQueue(first, current.id, "last", songs[2]), songs);
+  assert.deepEqual(editQueue(first, current.id, "remove", songs[2]), [current, songs[1]]);
+  assert.deepEqual(editQueue(first, songs[2].id, "clear"), [current, songs[2]]);
+  assert.deepEqual(editQueue(first, current.id, "next", current), first);
 });

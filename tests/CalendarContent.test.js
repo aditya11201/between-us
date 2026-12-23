@@ -209,3 +209,48 @@ test("ignores malformed calendar entries inside otherwise valid saved lists", as
   assert.equal(mount.container.querySelectorAll(".calendar-list-item").length, 0);
   restoreDate();
 });
+
+test("Calendar changes periods, searches the displayed year and opens a recurring occurrence", async () => {
+  const restoreDate = freezeToday();
+  try {
+    const { container } = await renderCalendar();
+    const find = selector => container.querySelector(selector);
+    const selectView = name => click([...container.querySelectorAll(".calendar-view-btn")].find(el => el.textContent === name));
+    for (const [name, count] of [["Day", 1], ["Week", 7], ["Month", 42]]) {
+      await selectView(name);
+      assert.equal(container.querySelectorAll(".calendar-day").length, count);
+    }
+    await selectView("Year");
+    assert.equal(container.querySelectorAll(".calendar-year-month").length, 12);
+    await click(find('[aria-label="Next Year"]'));
+    const input = find(".calendar-search-input");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(browserWindow.HTMLInputElement.prototype, "value").set.call(input, "DREAM");
+      input.dispatchEvent(new browserWindow.Event("input", { bubbles: true }));
+    });
+    await click(find(".calendar-results button"));
+    assert.match(document.querySelector(".calendar-event-detail-date").textContent, /5 Apr 2027/);
+    assert.ok(find('[data-date="2027-04-05"] .calendar-day-event'));
+    await click(find(".calendar-today-btn"));
+    assert.ok(find(".calendar-day.today"));
+  } finally { restoreDate(); }
+});
+
+test("hourly events stay in their time slot when switching Day to Week", async () => {
+  const restoreDate = freezeToday();
+  try {
+    const { container } = await renderCalendar();
+    const selectView = name => click([...container.querySelectorAll(".calendar-view-btn")].find(el => el.textContent === name));
+    await selectView("Day");
+    await click(container.querySelectorAll(".calendar-hour-add")[9]);
+    const input = container.querySelector(".calendar-popup-input");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(browserWindow.HTMLInputElement.prototype, "value").set.call(input, "Fixture");
+      input.dispatchEvent(new browserWindow.Event("input", { bubbles: true }));
+    });
+    await click(container.querySelector(".calendar-popup-add"));
+    await selectView("Week");
+    assert.match(container.querySelector(".calendar-slot .calendar-day-event").textContent, /9 AM Fixture/);
+    assert.equal(container.querySelectorAll(".calendar-day-event[title=Fixture]").length, 1);
+  } finally { restoreDate(); }
+});

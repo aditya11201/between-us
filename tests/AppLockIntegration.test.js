@@ -7,6 +7,8 @@ import { setupHarness, unmountMount } from "./testUtils/harness.js";
 import { createDom } from "./testUtils/dom.js";
 
 const { browserWindow, document, projectRoot } = setupHarness();
+Object.assign(globalThis, { ResizeObserver: browserWindow.ResizeObserver, CustomEvent: browserWindow.CustomEvent });
+browserWindow.happyDOM.setViewport({ width: 1440, height: 900 });
 
 let vite;
 let React;
@@ -130,7 +132,7 @@ const pointerEvent = (type, clientX, clientY, pointerType = "touch") => {
 };
 
 function appleOverlay(container) {
-  return container.querySelector(".menuBar__item-click-overlay");
+  return container.querySelector("button.isApple");
 }
 
 function GestureHandle() {
@@ -180,7 +182,12 @@ test("uses the login password to unlock without replacing Desktop", async () => 
   await click(container.querySelector('[aria-label="Launch Mail app"]'));
   await waitForCondition(
     () => Boolean(container.querySelector(".mail")),
-    { description: "Mail window after unlocking the desktop" },
+    {
+      description: "Mail window after unlocking the desktop",
+      wait: delay => act(async () => {
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }),
+    },
   );
   assert.equal(container.querySelector(".desktop"), desktop);
 });

@@ -467,7 +467,7 @@ test("Terminal does not expose any manual cat-story or bonus command", async () 
 
   const input = container.querySelector(".terminal-interactive-input");
   const setInputValue = Object.getOwnPropertyDescriptor(
-    browserWindow.HTMLInputElement.prototype,
+    Object.getPrototypeOf(input),
     "value",
   ).set;
 
@@ -1935,7 +1935,7 @@ test("Unmounting a non-surprise Terminal CLI session preserves lyricFx armed by 
 
   const input = container.querySelector(".terminal-interactive-input");
   const setInputValue = Object.getOwnPropertyDescriptor(
-    browserWindow.HTMLInputElement.prototype,
+    Object.getPrototypeOf(input),
     "value",
   ).set;
 

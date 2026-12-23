@@ -1,6 +1,6 @@
 import { FiHeart } from "react-icons/fi";
 
-export function PhotoCard({ photo, selected, favorite, onToggle, onToggleFavorite, onDoubleClick }) {
+export function PhotoCard({ photo, selected, favorite, onToggle, onToggleFavorite, onDoubleClick, onContextMenu }) {
   const isVideo = photo.mediaType === "video";
   return (
     <div className={`photos-card-wrap${favorite ? " photos-card-wrap--favorite" : ""}`}>
@@ -9,9 +9,14 @@ export function PhotoCard({ photo, selected, favorite, onToggle, onToggleFavorit
         className={`photos-card${selected ? " photos-card--selected" : ""}`}
         aria-pressed={selected}
         aria-label={photo.name}
-        onClick={(event) => {
-          if (event.target.closest?.(".photos-card__favorite") !== null) return;
-          onToggle(photo.id, event.metaKey || event.ctrlKey);
+        data-photo-id={photo.id}
+        onContextMenu={event => onContextMenu?.(event, photo)}
+        onClick={event => onToggle(photo.id, event.metaKey || event.ctrlKey, event.shiftKey)}
+        onKeyDown={event => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onDoubleClick(photo);
+          }
         }}
         onDoubleClick={(event) => {
           event.stopPropagation();
@@ -39,10 +44,10 @@ export function PhotoCard({ photo, selected, favorite, onToggle, onToggleFavorit
           />
         )}
         <span className="photos-card__caption">{photo.name}</span>
-        {typeof onToggleFavorite === "function" && (
-          <span
-            role="button"
-            tabIndex={0}
+      </button>
+      {typeof onToggleFavorite === "function" && (
+          <button
+            type="button"
             className={`photos-card__favorite${favorite ? " photos-card__favorite--active" : ""}`}
             aria-pressed={favorite === true}
             aria-label={favorite ? `Unlike ${photo.name}` : `Like ${photo.name}`}
@@ -51,17 +56,10 @@ export function PhotoCard({ photo, selected, favorite, onToggle, onToggleFavorit
               event.stopPropagation();
               onToggleFavorite(photo.id);
             }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" && event.key !== " ") return;
-              event.preventDefault();
-              event.stopPropagation();
-              onToggleFavorite(photo.id);
-            }}
           >
             <FiHeart aria-hidden="true" />
-          </span>
-        )}
-      </button>
+          </button>
+      )}
     </div>
   );
 }

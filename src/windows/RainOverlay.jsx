@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { GALLERY_AMBIENT_EVENT } from "@/features/music/galleryAmbientMusic";
 
-export function RainOverlay() {
+export function RainOverlay({ reduceMotion }) {
   const [active, setActive] = useState(false);
   const canvasRef = useRef(null);
-  const reducedMotion =
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [motionQuery] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+  const [systemReduced, setSystemReduced] = useState(motionQuery.matches);
+  const reducedMotion = reduceMotion || systemReduced;
+  useEffect(() => {
+    const update = event => setSystemReduced(event.matches);
+    motionQuery.addEventListener("change", update);
+    return () => motionQuery.removeEventListener("change", update);
+  }, [motionQuery]);
 
   useEffect(() => {
     const onAmbient = (event) => setActive(event.detail.playing);

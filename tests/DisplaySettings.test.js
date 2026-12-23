@@ -131,3 +131,41 @@ test("MenuBar reads and writes the shared brightness value", async () => {
 
   await unmountMount(act, { root, container });
 });
+
+test("Window menu skips unavailable actions and returns keyboard focus on Escape", async () => {
+  const calls = [];
+  const { container, root } = await render(
+    React.createElement(ThemeProvider, null,
+      React.createElement(DisplaySettingsProvider, null,
+        React.createElement(MenuBar, {
+          activeApp: "calculator",
+          onMinimizeWindow: () => calls.push("minimize"),
+          onZoomWindow: () => calls.push("zoom"),
+          openApp: (id) => calls.push(id),
+        })
+      )
+    )
+  );
+  const click = async (button) => act(async () => button.click());
+  const trigger = container.querySelector('button[aria-label="Window"]');
+  try {
+    assert.ok(trigger);
+    trigger.focus();
+    await click(trigger);
+    const items = container.querySelectorAll('[role="menuitem"]');
+    assert.equal(items[1].disabled, true);
+    await act(async () => document.activeElement.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+    ));
+    assert.equal(container.querySelector('[role="menu"]'), null);
+    assert.equal(document.activeElement, trigger);
+    await click(trigger);
+    await click(container.querySelector('[role="menuitem"]'));
+    await click(container.querySelector('button[aria-label="Apple"]'));
+    await click([...container.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes("System Settings")));
+    assert.deepEqual(calls, ["minimize", "settings"]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

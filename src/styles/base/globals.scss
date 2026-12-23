@@ -1,14 +1,8 @@
 @use "./variables" as vars;
 
 :root {
-  --system-font-family: 
-    -apple-system, 
-    BlinkMacSystemFont,
-    "Inter", 
-    "Helvetica Neue",
-    "Helvetica",
-    "Arial",
-    sans-serif;
+  --system-font-family: -apple-system, BlinkMacSystemFont, system-ui,
+    "Inter", "Helvetica Neue", Arial, sans-serif;
 
   /* Monospace font stack for code/terminal */
   --monospace-font-family:
@@ -28,6 +22,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
   background: #0b0f1a;
   color: vars.$color-text-primary;
 

@@ -1,60 +1,92 @@
-import React, { useEffect, useRef, memo, useCallback } from 'react';
+import React, { memo, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+
+function place(origin, size, limit) {
+  const start = origin + size + 6 <= limit ? origin : origin - size;
+  return Math.max(6, Math.min(start, limit - size - 6));
+}
 
 export const ContextMenu = memo(function ContextMenu({ x, y, items, onClose }) {
   const menuRef = useRef(null);
+  const previousFocus = useRef(null);
+  const search = useRef({ prefix: '', time: 0 });
 
-  const handleClickOutside = useCallback((event) => {
-    if (menuRef.current && !menuRef.current.contains(event.target)) {
-      onClose();
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const left = place(x, menu.offsetWidth, window.innerWidth);
+    const top = place(y, menu.offsetHeight, window.innerHeight);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    menu.style.transformOrigin = (x - left) + 'px ' + (y - top) + 'px';
+    if (!menu.contains(document.activeElement)) previousFocus.current = document.activeElement;
+    (menu.querySelector('button:not(:disabled)') ?? menu).focus({ preventScroll: true });
+    search.current = { prefix: '', time: 0 };
+  }, [x, y, items]);
+
+  useLayoutEffect(() => {
+    function outside(event) {
+      if (!menuRef.current.contains(event.target)) onClose();
     }
-  }, [onClose]);
-
-  useEffect(() => {
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [handleClickOutside]);
-
-  useEffect(() => {
-    const handleEscape = (e) => {
-      if (e.key === 'Escape') onClose();
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('focusin', outside, true);
+    window.addEventListener('blur', onClose);
+    window.addEventListener('resize', onClose);
+    window.addEventListener('between-us:lock', onClose);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('focusin', outside, true);
+      window.removeEventListener('blur', onClose);
+      window.removeEventListener('resize', onClose);
+      window.removeEventListener('between-us:lock', onClose);
     };
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
   }, [onClose]);
 
-  useEffect(() => {
-    if (menuRef.current) {
-      const rect = menuRef.current.getBoundingClientRect();
-      const overflowsRight = x + rect.width > window.innerWidth;
-      const overflowsBottom = y + rect.height > window.innerHeight;
-      
-      if (overflowsRight) menuRef.current.style.left = `${x - rect.width}px`;
-      if (overflowsBottom) menuRef.current.style.top = `${y - rect.height}px`;
-    }
-  }, [x, y]);
-
-  const handleItemClick = useCallback((item) => {
-    if (!item.disabled) {
-      item.action?.();
+  function handleKey(event) {
+    if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+    const { key, timeStamp } = event;
+    const enabled = [...menuRef.current.querySelectorAll('button:not(:disabled)')];
+    const index = enabled.indexOf(document.activeElement);
+    let next;
+    if (key === 'Escape' || key === 'Tab') {
       onClose();
-    }
-  }, [onClose]);
+      previousFocus.current?.focus({ preventScroll: true });
+    } else if (key === 'ArrowUp' || key === 'ArrowDown') {
+      next = enabled.at((index + (key === 'ArrowUp' ? -1 : 1)) % enabled.length);
+    } else if (key === 'Home' || key === 'End') {
+      next = enabled.at(key === 'Home' ? 0 : -1);
+    } else if (key.length === 1 && key !== ' ') {
+      const char = key.toLocaleLowerCase();
+      const prior = search.current;
+      const prefix = timeStamp - prior.time < 650 && prior.prefix !== char ? prior.prefix + char : char;
+      search.current = { prefix, time: timeStamp };
+      const ordered = [...enabled.slice(index + 1), ...enabled.slice(0, index + 1)];
+      next = ordered.find(row => row.firstElementChild.textContent.toLocaleLowerCase().startsWith(prefix));
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+    next?.focus();
+  }
 
-  return (
+  const menu = (
     <div
-      ref={menuRef}
+      ref={menuRef} role="menu" tabIndex={-1} onKeyDown={handleKey}
       className="context-menu"
-      style={{ left: x, top: y }}
+      onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
     >
       {items.map((item, index) => {
         if (item.type === 'divider') {
-          return <div key={index} className="context-menu__divider" />;
+          return <div role="separator" key={index} className="context-menu__divider" />;
         }
         return (
-          <div
+          <button type="button" role="menuitem" disabled={item.disabled} tabIndex={-1}
             key={index}
             className={`context-menu__item ${item.disabled ? 'context-menu__item--disabled' : ''}`}
-            onMouseUp={() => handleItemClick(item)} // В macOS триггер часто на mouseup
+            onPointerMove={event => {
+              if (!item.disabled && event.currentTarget !== document.activeElement) {
+                event.currentTarget.focus({ preventScroll: true });
+              }
+            }}
+            onClick={() => { item.action?.(); onClose(); }}
           >
             <span className="context-menu__label">{item.label}</span>
             {item.shortcut && <span className="context-menu__shortcut">{item.shortcut}</span>}
@@ -63,11 +95,15 @@ export const ContextMenu = memo(function ContextMenu({ x, y, items, onClose }) {
                 <path d="M6 4l4 4-4 4V4z"/>
               </svg>
             )}
-          </div>
+          </button>
         );
       })}
     </div>
   );
+
+  // Escape transformed windows while keeping the menu inside the desktop's lock boundary.
+  const desktop = document.querySelector('.desktop');
+  return desktop ? createPortal(menu, desktop) : menu;
 });
 
 export default ContextMenu;

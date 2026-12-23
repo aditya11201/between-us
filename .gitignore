@@ -16,3 +16,8 @@ untitled.md
 AUDIT-IDENTITAS.md
 # Private Important-mail plaintext (never commit — encrypted copy lives in public/)
 private/mail.json
+docs/
+.superpowers/
+.tmp/
+.impeccable/
+.vscode/

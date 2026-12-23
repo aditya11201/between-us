@@ -1,13 +1,18 @@
+import { useHistorySwipe } from "@/core/hooks/useHistorySwipe";
+import { useAppCommands } from "@/core/appCommands";
+import { visit, step } from "@/core/navigation";
 import React, { useState, useEffect, useContext, memo, useCallback, useMemo, useRef } from "react";
-import { AssetIcon } from "@/ui";
-import { APPS } from "@/core/constants/apps";
+import { AppIcon } from "@/ui/AppIcon";
+import { createTab, emptySelection, kind, selectFile, sortFiles } from "./finderModel";
+import { QuickLook } from "./QuickLook";
+import { filesystem } from "./catalog";
 import { SidebarIcon } from "./SidebarIcon";
 import { WindowContext } from "@/windows";
 import { useContextMenu } from "@/core/hooks/useContextMenu";
 import { ContextMenu } from "@/ui";
-import { matchesQuery } from "@/utils/search.js";
-import { useDebounce } from "@/utils/performance.js";
 import folderIconPng from "@/assets/icons/desktop/folder_icon.png";
+
+const columns = { name: "Name", modified: "Date Modified", size: "Size", kind: "Kind" };
 
 // Оптимизированный рендер SVG иконок
 const FinderSVGFolder = memo(({ size = "100%" }) => (
@@ -109,46 +114,34 @@ const FinderSVG = {
   EmptyFolder: FinderSVGEmptyFolder
 };
 
-const COLUMN_WIDTHS = { name: 300, size: 100, modified: 150 };
-
-const FinderEmpty = () => (
-  <div className="finder-empty-state">
-    <div className="finder-empty-icon"><FinderSVG.EmptyFolder /></div>
-    <span>This folder is empty.</span>
-  </div>
-);
-
-const FinderPreviewPanel = ({ file, renderIcon, formatDate, className }) => (
-  <div className={className}>
-    <div className="finder-preview-header">
-      <div className="finder-preview-icon">{renderIcon(file, 64)}</div>
-      <div>
-        <div className="finder-preview-title">{file.name}</div>
-        <div className="finder-preview-type">{file.type.toUpperCase()}</div>
-      </div>
-    </div>
-    <div className="finder-preview-info">
-      <div><strong>Size:</strong> {file.size}</div>
-      <div><strong>Modified:</strong> {formatDate(file.modified)}</div>
-      <div><strong>Kind:</strong> {file.type === "folder" ? "Folder" : file.type === "app" ? "Application" : "Document"}</div>
-    </div>
-    {file.preview && <div className="finder-preview-content">{file.preview}</div>}
-  </div>
-);
-
-const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize, onMaximize }) {
+const FinderContent = memo(function FinderContent({ destination, openApp, onClose, onMinimize, onMaximize }) {
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [selectedFiles, setSelectedFiles] = useState([]);
-  const [currentFolder, setCurrentFolder] = useState("macos");
-  const [viewMode, setViewMode] = useState("list");
-  const [searchQuery, setSearchQuery] = useState("");
-  const debouncedSearchQuery = useDebounce(searchQuery, 150);
+  const [quickLook, setQuickLook] = useState(null);
   const [activeTab, setActiveTab] = useState(0);
-  const { onTitlePointerDown } = useContext(WindowContext);
-  const [tabs, setTabs] = useState([
-    { id: 0, label: "Macintosh HD", folder: "macos" }
-  ]);
+  const { onTitlePointerDown, isActive } = useContext(WindowContext);
+  const [tabs, setTabs] = useState(() => [createTab(0)]);
+  const nextId = useRef(1);
+  const { history, query: searchQuery, selection, sort, viewMode, info } = tabs.find(tab => tab.id === activeTab);
+  const selectedFiles = selection.names;
+  const currentFolder = history.entries[history.index];
+  const updateTab = useCallback(patch => {
+    setTabs(items => items.map(tab => tab.id === activeTab ? { ...tab, ...patch } : tab));
+  }, [activeTab]);
+  const changeFolder = useCallback((update, name) => {
+    updateTab({
+      history: update(history), query: "", info: false,
+      selection: name ? selectFile(emptySelection, [name], name) : emptySelection,
+    });
+    setQuickLook(null);
+  }, [history, updateTab]);
+
+  const lastDestination = useRef(null);
+  React.useLayoutEffect(() => {
+    if (destination && lastDestination.current !== destination) {
+      lastDestination.current = destination;
+      changeFolder(previous => visit(previous, destination.folder), destination.selection);
+    }
+  }, [destination, changeFolder]);
 
   // Selection box state - оптимизировано
   const [isSelecting, setIsSelecting] = useState(false);
@@ -157,23 +150,22 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
   const fileAreaRef = useRef(null);
   const fileItemsRef = useRef({});
   const rAFRef = useRef(null);
-  const columnWidths = COLUMN_WIDTHS;
-  // ─── Selection Box Handlers (оптимизировано с requestAnimationFrame) ───────────────────────────────────────────────
+  const focusRequested = useRef(false);
+  React.useLayoutEffect(() => {
+    if (!focusRequested.current || quickLook) return;
+    focusRequested.current = false;
+    const item = fileItemsRef.current[selection.focus] || fileAreaRef.current;
+    item.focus({ preventScroll: true });
+    item.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  });
+
   const handleFileAreaMouseDown = useCallback((e) => {
-    if (e.button !== 0) return;
-    if (e.target !== fileAreaRef.current && !e.target.closest('.finder-grid-container, .finder-list-container')) {
-      return;
-    }
-    
-    if (!e.ctrlKey && !e.metaKey) {
-      setSelectedFile(null);
-      setSelectedFiles([]);
-    }
-    
+    if (e.button !== 0 || e.target.closest('[role="option"], button, .finder-preview-panel, .finder-preview-column')) return;
+    if (!e.ctrlKey && !e.metaKey) updateTab({ selection: emptySelection, info: false });
     setIsSelecting(true);
     setSelectionStart({ x: e.clientX, y: e.clientY });
     selectionEndRef.current = { x: e.clientX, y: e.clientY };
-  }, []);
+  }, [updateTab]);
 
   const handleFileAreaMouseMove = useCallback((e) => {
     if (!isSelecting) return;
@@ -216,23 +208,11 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
         }
       });
       
-      setSelectedFiles(selectedItems);
+      updateTab({ selection: selectedItems.length
+        ? { names: selectedItems, anchor: selectedItems[0], focus: selectedItems.at(-1) }
+        : emptySelection, info: false });
     });
-  }, [isSelecting, selectionStart]);
-
-  const handleFileAreaMouseUp = useCallback(() => {
-    if (isSelecting) {
-      setIsSelecting(false);
-      setSelectionStart(null);
-      selectionEndRef.current = null;
-      
-      if (selectedFiles.length === 1) {
-        setSelectedFile(selectedFiles[0]);
-      } else if (selectedFiles.length === 0) {
-        setSelectedFile(null);
-      }
-    }
-  }, [isSelecting, selectedFiles]);
+  }, [isSelecting, selectionStart, updateTab]);
 
   // Register file item refs
   const registerFileItem = useCallback((filename, element) => {
@@ -258,6 +238,7 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
       document.removeEventListener('mouseup', handleGlobalMouseUp);
       if (rAFRef.current) {
         cancelAnimationFrame(rAFRef.current);
+        rAFRef.current = null;
       }
     };
   }, [isSelecting]);
@@ -289,106 +270,22 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
     ],
   }), []);
 
-  // Оптимизированные данные файловой системы (memoized)
-  const filesystem = useMemo(() => ({
-    macos: [
-      { name: "Applications", type: "folder", iconType: "folder", size: "--", modified: "Today", path: "/Applications" },
-      { name: "Library", type: "folder", iconType: "folder", size: "--", modified: "Today", path: "/Library" },
-      { name: "System", type: "folder", iconType: "system", size: "--", modified: "Yesterday", path: "/System" },
-      { name: "Users", type: "folder", iconType: "users", size: "--", modified: "Today", path: "/Users" },
-      { name: "README.md", type: "file", iconType: "code", size: "4.2 KB", modified: "Today", preview: "# Between Us\n\nA personal macOS-inspired experience built with React.\n\n## Features\n- Native-like macOS interface\n- Working Finder with file preview\n- Terminal emulator\n- Notes app" },
-      { name: "LICENSE", type: "file", iconType: "file", size: "1.2 KB", modified: "Yesterday", preview: "MIT License\n\nCopyright (c) 2026 Between Us..." },
-    ],
-    applications: [
-      { name: "Finder.app", type: "app", icon: { type: "image", path: APPS.find(a => a.name.toLowerCase() === "finder")?.iconPath, fallback: "finder" }, size: "12 MB", modified: "Today", exec: "finder", isImageIcon: true },
-      { name: "Safari.app", type: "app", icon: { type: "image", path: APPS.find(a => a.name.toLowerCase() === "safari")?.iconPath, fallback: "safari" }, size: "28 MB", modified: "Today", exec: "safari", isImageIcon: true },
-      { name: "Notes.app", type: "app", icon: { type: "image", path: APPS.find(a => a.name.toLowerCase() === "notes")?.iconPath, fallback: "notes" }, size: "6 MB", modified: "Yesterday", exec: "notes", isImageIcon: true },
-      { name: "Terminal.app", type: "app", icon: { type: "image", path: APPS.find(a => a.name.toLowerCase() === "terminal")?.iconPath, fallback: "terminal" }, size: "4 MB", modified: "Today", exec: "terminal", isImageIcon: true },
-      { name: "Settings.app", type: "app", icon: { type: "image", path: APPS.find(a => a.name.toLowerCase() === "settings")?.iconPath, fallback: "settings" }, size: "8 MB", modified: "Today", exec: "settings", isImageIcon: true },
-      { name: "Music.app", type: "app", icon: { type: "image", path: APPS.find(a => a.name.toLowerCase() === "music")?.iconPath, fallback: "music" }, size: "45 MB", modified: "Yesterday", exec: "music", isImageIcon: true },
-    ],
-    desktop: [
-      { name: "Macintosh HD", type: "alias", iconType: "drive", size: "--", modified: "Today", target: "macos" },
-      { name: "between-us", type: "folder", iconType: "folder", size: "2 KB", modified: "Just now", path: "between-us", preview: "A personal macOS-inspired experience built with React" },
-      { name: "Projects", type: "folder", iconType: "folder", size: "--", modified: "2 days ago", path: "projects" },
-      { name: "README.md", type: "file", iconType: "code", size: "4.2 KB", modified: "Today", preview: "# Between Us\n\nA personal macOS-inspired experience." },
-    ],
-    documents: [
-      { name: "Projects", type: "folder", iconType: "folder", size: "--", modified: "2 days ago", path: "projects" },
-      { name: "Resume.pdf", type: "file", iconType: "file", size: "128 KB", modified: "Last week", preview: "Professional experience in full-stack development..." },
-      { name: "Notes.txt", type: "file", iconType: "file", size: "2 KB", modified: "Yesterday", preview: "- Coffee\n- Matcha\n- More RAM" },
-    ],
-    downloads: [
-      { name: "between-us.zip", type: "archive", iconType: "archive", size: "8.2 MB", modified: "Today", preview: "Archive contents..." },
-      { name: "wallpaper.png", type: "image", iconType: "image", size: "3.1 MB", modified: "Yesterday", preview: "macOS default wallpaper" },
-    ],
-    projects: [
-      { name: "between-us", type: "folder", iconType: "folder", size: "--", modified: "Just now", path: "between-us" },
-      { name: "portfolio", type: "folder", iconType: "folder", size: "--", modified: "3 days ago", path: "portfolio" },
-    ],
-    "between-us": [
-      { name: "src", type: "folder", iconType: "folder", size: "--", modified: "Just now", path: "src" },
-      { name: "public", type: "folder", iconType: "folder", size: "--", modified: "Just now", path: "public" },
-      { name: "package.json", type: "file", iconType: "code", size: "1.2 KB", modified: "Just now", preview: JSON.stringify({ name: "between-us", version: "1.0.0" }, null, 2) },
-      { name: "README.md", type: "file", iconType: "code", size: "3.4 KB", modified: "Just now", preview: "# Between Us\n\nA personal macOS-inspired experience built with React.\n\n## Attribution\nBetween Us is based on [macweb.dev](https://github.com/gaminghackintosh/macweb.dev) by gaminghackintosh." },
-    ],
-    portfolio: [
-      { name: "index.html", type: "file", iconType: "code", size: "9 KB", modified: "3 days ago", preview: "<!DOCTYPE html>..." },
-      { name: "style.css", type: "file", iconType: "code", size: "15 KB", modified: "3 days ago", preview: "body { margin: 0; }" },
-    ],
-    recents: [],
-    network: [
-      { name: "between-us.local", type: "computer", iconType: "computer", size: "--", modified: "Today" },
-    ],
-    icloud: [],
-    shared: [],
-  }), []);
-
-  const getRecents = useCallback(() => {
-    const recent = [];
-    const addIfRecent = (items) => {
-      items.forEach(item => {
-        if (item.modified === "Today" || item.modified === "Just now") {
-          recent.push({ ...item, source: "Recent" });
-        }
-      });
-    };
-    addIfRecent(filesystem.macos);
-    addIfRecent(filesystem.applications);
-    addIfRecent(filesystem.documents);
-    addIfRecent(filesystem.downloads);
-    return recent.slice(0, 10);
-  }, [filesystem]);
-
-  const getCurrentFiles = useCallback(() => {
-    let files = [];
-    if (currentFolder === "recents") {
-      files = getRecents();
-    } else if (currentFolder === "airdrop") {
-      return [];
-    } else if (filesystem[currentFolder]) {
-      files = filesystem[currentFolder];
-    } else {
-      for (const [key, value] of Object.entries(filesystem)) {
-        const found = value.find(f => f.name === currentFolder && f.type === "folder");
-        if (found && found.path && filesystem[found.path]) {
-          files = filesystem[found.path];
-          break;
-        }
-      }
-    }
-    if (debouncedSearchQuery) {
-      files = files.filter(f => matchesQuery(f.name, debouncedSearchQuery));
-    }
-    return files;
-  }, [currentFolder, debouncedSearchQuery, filesystem, getRecents]);
-
-  const currentFiles = useMemo(() => getCurrentFiles(), [getCurrentFiles]);
-  const selectedItem = useMemo(() => currentFiles.find(f => f.name === selectedFile), [currentFiles, selectedFile]);
+  const currentFiles = useMemo(() => {
+    const files = currentFolder === "recents"
+      ? [filesystem.macos, filesystem.applications, filesystem.documents, filesystem.downloads]
+        .flat().filter(file => ["Today", "Just now"].includes(file.modified))
+        .filter((file, index, all) => all.findIndex(item => item.name === file.name) === index)
+        .slice(0, 10)
+      : filesystem[currentFolder] || [];
+    const term = searchQuery.trim().toLowerCase();
+    return sortFiles(files.filter(file => file.name.toLowerCase().includes(term)), sort);
+  }, [currentFolder, searchQuery, sort]);
+  const orderedNames = currentFiles.map(file => file.name);
+  const selectedItem = currentFiles.find(file => file.name === selection.focus);
   const isGridView = viewMode === "grid";
   const isColumnView = viewMode === "columns";
 
-  const getFolderDisplayName = useCallback(() => {
+  const getFolderDisplayName = useCallback((folder = currentFolder) => {
     const map = {
       macos: "Macintosh HD",
       applications: "Applications",
@@ -401,7 +298,7 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
       icloud: "iCloud Drive",
       shared: "Shared",
     };
-    return map[currentFolder] || currentFolder;
+    return map[folder] || (folder === "projects" ? "Projects" : folder);
   }, [currentFolder]);
 
   const navigateToFolder = useCallback((folderName, targetPath) => {
@@ -413,19 +310,9 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
       "Recents": "recents", "AirDrop": "airdrop",
       "iCloud Drive": "icloud", "Shared": "shared",
     };
-    if (targetPath) {
-      setCurrentFolder(targetPath);
-    } else if (folderMap[folderName]) {
-      setCurrentFolder(folderMap[folderName]);
-    } else if (filesystem[folderName]) {
-      setCurrentFolder(folderName);
-    }
-    setSelectedFile(null);
-  }, [filesystem]);
-
-  const openApplication = useCallback((appId) => {
-    if (openApp) openApp(appId);
-  }, [openApp]);
+    const folder = targetPath?.replace(/^\//, "").toLowerCase() || folderMap[folderName] || (filesystem[folderName] && folderName);
+    if (folder) changeFolder(previous => visit(previous, folder));
+  }, [changeFolder]);
 
   const formatDate = useCallback((dateStr) => {
     if (dateStr === "Today") return new Date().toLocaleDateString();
@@ -435,18 +322,7 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
   }, []);
 
   const renderIcon = useCallback((file, sizeOverride = null) => {
-    if (file.isImageIcon && file.icon && file.icon.type === "image") {
-      return (
-        <AssetIcon
-          path={file.icon.path}
-          fallback="⚙️"
-          size={sizeOverride || (isGridView ? 48 : 18)}
-          alt={file.name}
-          style={{ borderRadius: isGridView ? 10 : 4 }}
-          imgStyle={{ objectFit: 'contain' }}
-        />
-      );
-    }
+    if (file.app) return <AppIcon app={file.app} size={sizeOverride || (isGridView ? 48 : 18)} />;
 
     const sizeStyle = sizeOverride ? { width: sizeOverride, height: sizeOverride } : {};
 
@@ -464,11 +340,12 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
   }, [isGridView]);
 
   const addTab = useCallback(() => {
-    const newId = Date.now();
-    setTabs(prev => [...prev, { id: newId, label: getFolderDisplayName(), folder: currentFolder }]);
+    const newId = nextId.current++;
+    setTabs(prev => [...prev, createTab(newId, currentFolder)]);
     setActiveTab(newId);
-  }, [currentFolder, getFolderDisplayName]);
+  }, [currentFolder]);
 
+  useAppCommands("finder", { "New Tab": addTab });
   const closeTab = useCallback((id, e) => {
     e.stopPropagation();
     if (tabs.length === 1) return;
@@ -478,64 +355,98 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
     if (activeTab === id) {
       const newActive = newTabs[Math.max(0, idx - 1)];
       setActiveTab(newActive.id);
-      setCurrentFolder(newActive.folder);
+
     }
   }, [tabs, activeTab]);
 
-  const switchTab = useCallback((tab) => {
-    setActiveTab(tab.id);
-    setCurrentFolder(tab.folder);
-    setSelectedFile(null);
-  }, []);
+  function showQuickLook(target = selection) {
+    const files = currentFiles.filter(file => target.names.includes(file.name));
+    if (!files.length) return;
+    setQuickLook({ files, initialName: target.names.includes(target.anchor) ? target.anchor : target.focus });
+  }
 
-  const handleContextMenu = useCallback((e, file) => {
-    e.stopPropagation();
-    const items = [
-      { label: "Open", action: () => openApplication(file.exec) },
-      { label: "Open with...", action: () => console.log("Open with...") },
-      { type: "divider" },
-      { label: "Cut", action: () => console.log("Cut") },
-      { label: "Copy", action: () => console.log("Copy") },
-      { label: "Paste", action: () => console.log("Paste") },
-      { type: "divider" },
-      { label: "Move to Trash", action: () => console.log("Move to Trash") },
-      { label: "Get Info", action: () => console.log("Get Info") },
-    ];
-    openContextMenu(e, items);
-  }, [openContextMenu, openApplication]);
-    
-  const handleFileClick = useCallback((e, fileName) => {
-    e.stopPropagation();
-    
-    if (e.ctrlKey || e.metaKey) {
-      setSelectedFile(fileName);
-      setSelectedFiles(prev => {
-        if (prev.includes(fileName)) {
-          return prev.filter(f => f !== fileName);
-        } else {
-          return [...prev, fileName];
-        }
-      });
-    } else {
-      setSelectedFile(fileName);
-      setSelectedFiles([fileName]);
-    }
-  }, []);
-
-  const handleFileDoubleClick = useCallback((file) => {
+  function handleFileDoubleClick(file) {
     if (file.type === "folder") {
       navigateToFolder(file.name, file.path);
+    } else if (file.type === "alias") {
+      navigateToFolder(file.name, file.target);
     } else if (file.type === "app") {
-      // Оптимизированный запуск приложений
-      requestAnimationFrame(() => {
-        if (openApp) openApp(file.exec);
-      });
+      requestAnimationFrame(() => openApp?.(file.exec));
+    } else {
+      showQuickLook(selectFile(emptySelection, orderedNames, file.name));
     }
-  }, [navigateToFolder, openApp]);
+  }
+
+  function handleContextMenu(e, file) {
+    e.stopPropagation();
+    const single = selectFile(emptySelection, orderedNames, file.name);
+    const target = selectedFiles.includes(file.name) ? selection : single;
+    updateTab({ selection: target, info: false });
+    openContextMenu(e, [
+      { label: "Open", action: () => handleFileDoubleClick(file) },
+      { type: "divider" },
+      { label: "Get Info", action: () => updateTab({
+        viewMode: isGridView ? "list" : viewMode, selection: single, info: true,
+      }) },
+      { label: "Quick Look", action: () => showQuickLook(target) },
+    ]);
+  }
+
+  function applySelection(next) {
+    focusRequested.current = true;
+    updateTab({ selection: next, info: false });
+  }
+
+  function handleKeyDown(e) {
+    if (quickLook || contextMenu || e.target.closest("input, button, .finder-tab")) return;
+    const index = orderedNames.indexOf(selection.focus);
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      if (orderedNames.length) applySelection({ names: orderedNames, anchor: orderedNames[0], focus: orderedNames.at(-1) });
+    } else if (e.key === " " && selectedItem) {
+      e.preventDefault();
+      showQuickLook();
+    } else if (e.key === "Enter" && selectedItem) {
+      e.preventDefault();
+      handleFileDoubleClick(selectedItem);
+    } else if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      let stride = 1;
+      if (isGridView && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        const first = fileItemsRef.current[orderedNames[0]];
+        const nextRow = orderedNames.findIndex(name => fileItemsRef.current[name].offsetTop !== first.offsetTop);
+        if (nextRow > 0) stride = nextRow;
+      }
+      const delta = e.key === "ArrowDown" || e.key === "ArrowRight" ? stride : -stride;
+      const next = index < 0 ? 0 : Math.min(orderedNames.length - 1, Math.max(0, index + delta));
+      if (orderedNames[next]) applySelection(selectFile(selection, orderedNames, orderedNames[next], { shiftKey: e.shiftKey }));
+    }
+  }
+
+  const listProps = { role: "listbox", "aria-label": getFolderDisplayName(), "aria-multiselectable": true };
+  function optionProps(file) {
+    return {
+      role: "option",
+      "aria-selected": selectedFiles.includes(file.name),
+      "aria-label": file.name,
+      tabIndex: file.name === (selection.focus || orderedNames[0]) ? 0 : -1,
+      ref: el => registerFileItem(file.name, el),
+      "data-filename": file.name,
+      onClick: e => applySelection(selectFile(selection, orderedNames, file.name, e)),
+      onDoubleClick: () => handleFileDoubleClick(file),
+      onContextMenu: e => handleContextMenu(e, file),
+    };
+  }
+
+  const swipeRef = useHistorySwipe(isActive && !contextMenu && !quickLook, activeTab, direction => {
+    const offset = direction === "back" ? -1 : 1;
+    const next = step(history, offset);
+    if (next !== history) changeFolder(() => next);
+  });
 
   return (
-    <div className="finder">
-      <div className="finder-layout">
+    <div className="finder" ref={swipeRef} onKeyDown={handleKeyDown}>
+      <div className="finder-layout" inert={!!quickLook}>
 
         {/* ── SIDEBAR ── */}
         <div className="finder-sidebar">
@@ -549,30 +460,30 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
             <div className="finder-sidebar-section">
               <div className="finder-sidebar-title">Favourites</div>
               {sidebar.favourites.map(item => (
-                <div key={item.name} className={`finder-sidebar-item ${currentFolder === item.action ? "active" : ""}`} onClick={() => navigateToFolder(item.name)}>
+                <button key={item.name} aria-current={currentFolder === item.action ? "location" : undefined} className={`finder-sidebar-item ${currentFolder === item.action ? "active" : ""}`} onClick={() => navigateToFolder(item.name)}>
                   <span className="finder-sidebar-icon"><SidebarIcon name={item.action} /></span>
                   <span>{item.name}</span>
-                </div>
+                </button>
               ))}
             </div>
 
             <div className="finder-sidebar-section">
               <div className="finder-sidebar-title">iCloud</div>
               {sidebar.icloud.map(item => (
-                <div key={item.name} className={`finder-sidebar-item ${currentFolder === item.action ? "active" : ""}`} onClick={() => navigateToFolder(item.name)}>
+                <button key={item.name} aria-current={currentFolder === item.action ? "location" : undefined} className={`finder-sidebar-item ${currentFolder === item.action ? "active" : ""}`} onClick={() => navigateToFolder(item.name)}>
                   <span className="finder-sidebar-icon"><SidebarIcon name={item.action} /></span>
                   <span>{item.name}</span>
-                </div>
+                </button>
               ))}
             </div>
 
             <div className="finder-sidebar-section">
               <div className="finder-sidebar-title">Locations</div>
               {sidebar.locations.map(item => (
-                <div key={item.name} className={`finder-sidebar-item ${currentFolder === item.action ? "active" : ""}`} onClick={() => navigateToFolder(item.name)}>
+                <button key={item.name} aria-current={currentFolder === item.action ? "location" : undefined} className={`finder-sidebar-item ${currentFolder === item.action ? "active" : ""}`} onClick={() => navigateToFolder(item.name)}>
                   <span className="finder-sidebar-icon"><SidebarIcon name={item.action} /></span>
                   <span>{item.name}</span>
-                </div>
+                </button>
               ))}
             </div>
 
@@ -592,10 +503,10 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
         <div className="finder-right">
           <div className="finder-toolbar" onPointerDown={(e) => !e.target.closest('button, input, .finder-tab, .finder-tab-add') && onTitlePointerDown(e)}>
             <div className="finder-toolbar-nav">
-              <button className="finder-toolbar-button" onClick={() => navigateToFolder("macos")}>
+              <button className="finder-toolbar-button" aria-label="Back" disabled={!history.index} onClick={() => changeFolder(h => step(h, -1))}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M15 19l-7-7 7-7"/></svg>
               </button>
-              <button className="finder-toolbar-button" disabled>
+              <button className="finder-toolbar-button" aria-label="Forward" onClick={() => changeFolder(h => step(h, 1))} disabled={history.index === history.entries.length - 1}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M9 5l7 7-7 7"/></svg>
               </button>
             </div>
@@ -604,18 +515,26 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
 
             <div className="finder-toolbar-actions">
               <div className="finder-view-controls">
-                <button className={`finder-view-button ${viewMode === "list" ? "active" : ""}`} onClick={() => setViewMode("list")}>
+                <button aria-label="List view" aria-pressed={viewMode === "list"} className={`finder-view-button ${viewMode === "list" ? "active" : ""}`} onClick={() => updateTab({ viewMode: "list", info: false })}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
                 </button>
-                <button className={`finder-view-button ${viewMode === "grid" ? "active" : ""}`} onClick={() => setViewMode("grid")}>
+                <button aria-label="Icons view" aria-pressed={viewMode === "grid"} className={`finder-view-button ${viewMode === "grid" ? "active" : ""}`} onClick={() => updateTab({ viewMode: "grid", info: false })}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h7v7H4zm9 0h7v7h-7zm0 9h7v7h-7zm-9 0h7v7H4z"/></svg>
                 </button>
-                <button className={`finder-view-button ${viewMode === "columns" ? "active" : ""}`} onClick={() => setViewMode("columns")}>
+                <button aria-label="Columns view" aria-pressed={viewMode === "columns"} className={`finder-view-button ${viewMode === "columns" ? "active" : ""}`} onClick={() => updateTab({ viewMode: "columns", info: false })}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h4v16H4zm6 0h4v16h-4zm6 0h4v16h-4z"/></svg>
                 </button>
               </div>
+              <button className="finder-toolbar-button" aria-label="Quick Look" title="Quick Look (Space)" disabled={!selectedItem} onClick={() => showQuickLook()}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M2 12Q12 -2 22 12Q12 26 2 12Z" /><circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
               <div className="finder-search-container">
-                <input type="text" placeholder="Search" className="finder-search-input" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+                <input type="text" aria-label="Search Finder" placeholder="Search" className="finder-search-input" value={searchQuery} onChange={e => {
+                  const query = e.target.value;
+                  updateTab({ query, selection: emptySelection, info: false });
+                }} />
               </div>
             </div>
           </div>
@@ -623,10 +542,10 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
           {/* Нативные вкладки */}
           <div className="finder-tabs">
             {tabs.map(tab => (
-              <div key={tab.id} className={`finder-tab ${activeTab === tab.id ? "active" : ""}`} onClick={() => switchTab(tab)}>
-                <span className="finder-tab-label">{tab.label}</span>
+              <div key={tab.id} className={`finder-tab ${activeTab === tab.id ? "active" : ""}`} onClick={() => setActiveTab(tab.id)}>
+                <button className="finder-tab-label" aria-pressed={activeTab === tab.id}>{getFolderDisplayName(tab.history.entries[tab.history.index])}</button>
                 {tabs.length > 1 && (
-                  <button className="finder-tab-close" onClick={(e) => closeTab(tab.id, e)}>
+                  <button className="finder-tab-close" aria-label="Close Tab" onClick={(e) => closeTab(tab.id, e)}>
                     <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M18 6L6 18M6 6l12 12"/></svg>
                   </button>
                 )}
@@ -641,7 +560,7 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
                ref={fileAreaRef}
                onMouseDown={handleFileAreaMouseDown}
                onMouseMove={handleFileAreaMouseMove}
-               onMouseUp={handleFileAreaMouseUp}>
+               tabIndex={-1}>
             
             {/* Selection Box Overlay (оптимизировано) */}
             {isSelecting && selectionStart && (
@@ -661,27 +580,33 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
 
             {!isGridView && !isColumnView && (
               <div className="finder-column-headers">
-                <span className="finder-column-header" style={{ width: columnWidths.name }}>Name</span>
-                <span className="finder-column-header" style={{ width: columnWidths.size }}>Size</span>
-                <span className="finder-column-header" style={{ width: columnWidths.modified }}>Date Modified</span>
+                {Object.entries(columns).map(([key, label]) => (
+                  <button key={key} className="finder-column-header" aria-pressed={sort?.key === key}
+                    onClick={() => {
+                      focusRequested.current = !!selection.focus;
+                      updateTab({ sort: { key, descending: sort?.key === key ? !sort.descending : key === "modified" } });
+                    }}>
+                    {label}
+                    {sort?.key === key && <span aria-hidden="true">{sort.descending ? " ﹀" : " ︿"}</span>}
+                  </button>
+                ))}
               </div>
             )}
 
             {/* Сетка */}
             {isGridView && (
-              <div className="finder-grid-container" onMouseDown={(e) => e.stopPropagation()}>
+              <div className="finder-grid-container" {...listProps}>
                 {currentFiles.length === 0 ? (
-                  <FinderEmpty />
+                  <div className="finder-empty-state">
+                    <div className="finder-empty-icon"><FinderSVG.EmptyFolder /></div>
+                    <span>This folder is empty.</span>
+                  </div>
                 ) : (
                   currentFiles.map(file => (
                     <div 
                       key={file.name} 
-                      ref={(el) => registerFileItem(file.name, el)}
-                      data-filename={file.name}
-                      className={`finder-grid-item ${selectedFiles.includes(file.name) ? "selected" : ""}`} 
-                      onClick={(e) => handleFileClick(e, file.name)} 
-                      onDoubleClick={() => handleFileDoubleClick(file)}
-                      onContextMenu={(e) => handleContextMenu(e, file)}>
+                      {...optionProps(file)}
+                      className={`finder-grid-item ${selectedFiles.includes(file.name) ? "selected" : ""}`}>
                       <div className="finder-grid-icon">{renderIcon(file)}</div>
                       <span className="finder-grid-name">{file.name}</span>
                     </div>
@@ -693,23 +618,33 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
             {/* Колонки */}
             {isColumnView && (
               <div className="finder-column-container">
-                <div className="finder-column-list">
+                <div className="finder-column-list" {...listProps}>
                   {currentFiles.map(file => (
                     <div 
                       key={file.name} 
-                      ref={(el) => registerFileItem(file.name, el)}
-                      data-filename={file.name}
-                      className={`finder-column-item ${selectedFiles.includes(file.name) ? "selected" : ""}`} 
-                      onClick={(e) => handleFileClick(e, file.name)} 
-                      onDoubleClick={() => handleFileDoubleClick(file)}
-                      onContextMenu={(e) => handleContextMenu(e, file)}>
+                      {...optionProps(file)}
+                      className={`finder-column-item ${selectedFiles.includes(file.name) ? "selected" : ""}`}>
                       <span className="finder-column-item-icon">{renderIcon(file, 16)}</span>
                       <span>{file.name}</span>
                     </div>
                   ))}
                 </div>
                 {selectedItem && (
-                  <FinderPreviewPanel file={selectedItem} renderIcon={renderIcon} formatDate={formatDate} className="finder-preview-column" />
+                  <div className="finder-preview-column">
+                    <div className="finder-preview-header">
+                      <div className="finder-preview-icon">{renderIcon(selectedItem, 64)}</div>
+                      <div>
+                        <div className="finder-preview-title">{selectedItem.name}</div>
+                        <div className="finder-preview-type">{selectedItem.type.toUpperCase()}</div>
+                      </div>
+                    </div>
+                    <div className="finder-preview-info">
+                      <div><strong>Size:</strong> {selectedItem.size}</div>
+                      <div><strong>Modified:</strong> {formatDate(selectedItem.modified)}</div>
+                      <div><strong>Kind:</strong> {selectedItem.type === "folder" ? "Folder" : selectedItem.type === "app" ? "Application" : "Document"}</div>
+                    </div>
+                    {selectedItem.preview && <div className="finder-preview-content">{selectedItem.preview}</div>}
+                  </div>
                 )}
               </div>
             )}
@@ -717,40 +652,54 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
             {/* Список */}
             {!isGridView && !isColumnView && (
               <div className="finder-list-wrapper">
-                <div className="finder-list-container">
+                <div className="finder-list-container" {...listProps}>
                   {currentFiles.length === 0 ? (
-                    <FinderEmpty />
+                    <div className="finder-empty-state">
+                      <div className="finder-empty-icon"><FinderSVG.EmptyFolder /></div>
+                      <span>This folder is empty.</span>
+                    </div>
                   ) : (
                     currentFiles.map(file => (
                       <div 
                         key={file.name} 
-                        ref={(el) => registerFileItem(file.name, el)}
-                        data-filename={file.name}
-                        className={`finder-list-item ${selectedFiles.includes(file.name) ? "selected" : ""}`} 
-                        onClick={(e) => handleFileClick(e, file.name)} 
-                        onDoubleClick={() => handleFileDoubleClick(file)}
-                        onContextMenu={(e) => handleContextMenu(e, file)}>
-                        <span className="finder-list-icon" style={{ width: columnWidths.name }}>
+                        {...optionProps(file)}
+                        className={`finder-list-item ${selectedFiles.includes(file.name) ? "selected" : ""}`}>
+                        <span className="finder-list-icon">
                           <span className="finder-list-icon-wrapper">{renderIcon(file)}</span>
                           <span className="finder-list-text-name">{file.name}</span>
                         </span>
-                        <span className="finder-list-size" style={{ width: columnWidths.size }}>{file.size}</span>
-                        <span className="finder-list-modified" style={{ width: columnWidths.modified }}>{formatDate(file.modified)}</span>
+                        <span className="finder-list-modified">{formatDate(file.modified)}</span>
+                        <span className="finder-list-size">{file.size}</span>
+                        <span className="finder-list-kind">{kind(file)}</span>
                       </div>
                     ))
                   )}
                 </div>
 
-                {selectedItem && (
-                  <FinderPreviewPanel file={selectedItem} renderIcon={renderIcon} formatDate={formatDate} className="finder-preview-panel" />
+                {selectedItem && info && (
+                  <div className="finder-preview-panel">
+                    <div className="finder-preview-header">
+                      <div className="finder-preview-icon">{renderIcon(selectedItem, 64)}</div>
+                      <div>
+                        <div className="finder-preview-title">{selectedItem.name}</div>
+                        <div className="finder-preview-type">{selectedItem.type.toUpperCase()}</div>
+                      </div>
+                    </div>
+                    <div className="finder-preview-info">
+                      <div><strong>Size:</strong> {selectedItem.size}</div>
+                      <div><strong>Modified:</strong> {formatDate(selectedItem.modified)}</div>
+                      <div><strong>Kind:</strong> {selectedItem.type === "folder" ? "Folder" : selectedItem.type === "app" ? "Application" : "Document"}</div>
+                    </div>
+                    {selectedItem.preview && <div className="finder-preview-content">{selectedItem.preview}</div>}
+                  </div>
                 )}
               </div>
             )}
           </div>
 
           <div className="finder-status-bar">
-            {currentFiles.length} item{currentFiles.length !== 1 ? "s" : ""}
-            {selectedFiles.length > 0 && ` • ${selectedFiles.length} selected`}
+            {selectedFiles.length ? `${selectedFiles.length} of ${currentFiles.length} selected`
+              : `${currentFiles.length} item${currentFiles.length !== 1 ? "s" : ""}`}
           </div>
         </div>
 
@@ -758,6 +707,13 @@ const FinderContent = memo(function FinderContent({ openApp, onClose, onMinimize
           <ContextMenu x={contextMenu.x} y={contextMenu.y} items={contextMenu.items} onClose={closeContextMenu} />
         )}
       </div>
+      {quickLook && (
+        <QuickLook files={quickLook.files} initialName={quickLook.initialName} renderIcon={renderIcon}
+          onClose={() => {
+            focusRequested.current = true;
+            setQuickLook(null);
+          }} />
+      )}
     </div>
   );
 });

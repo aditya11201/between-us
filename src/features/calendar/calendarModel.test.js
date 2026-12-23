@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  stepPeriod, calendarDays,
   BIRTHDAY_EVENT,
   getEventsForDate,
   restoreEvents,
@@ -80,4 +81,16 @@ test("removes malformed event entries while keeping their valid siblings", () =>
   }));
 
   assert.deepEqual(restoredEvents["2026-10-01"], [{ id: "valid", text: "Keep me" }]);
+});
+
+test("period steps clamp leap days and month ends, and cross week boundaries", () => {
+  const leap = new Date(2028, 1, 29);
+  assert.deepEqual(stepPeriod(leap, "Year", 1), new Date(2029, 1, 28));
+  assert.deepEqual(stepPeriod(new Date(2028, 0, 31), "Month", 1), leap);
+  assert.deepEqual(stepPeriod(leap, "Day", 1), new Date(2028, 2, 1));
+  assert.deepEqual(stepPeriod(leap, "Week", -1), new Date(2028, 1, 22));
+  const week = calendarDays(new Date(2026, 11, 31), "Week");
+  assert.equal(week.length, 7);
+  assert.deepEqual(week[0], new Date(2026, 11, 27));
+  assert.deepEqual(week[6], new Date(2027, 0, 2));
 });

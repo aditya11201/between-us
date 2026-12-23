@@ -48,13 +48,13 @@ export const renderAppContent = (
 
   switch (appId) {
     case "finder":
-      return <Suspense fallback={<WindowLoading />}><FinderContent {...commonProps} /></Suspense>;
+      return <Suspense fallback={<WindowLoading />}><FinderContent destination={payload} {...commonProps} /></Suspense>;
     case "terminal":
       return <Suspense fallback={<WindowLoading />}><TerminalContent {...commonProps} payload={payload} /></Suspense>;
     case "notes":
       return <Suspense fallback={<WindowLoading />}><NotesContent {...commonProps} /></Suspense>;
     case "settings":
-      return <Suspense fallback={<WindowLoading />}><SettingsContent {...commonProps} onWallpaperChange={setWallpaper} /></Suspense>;
+      return <Suspense fallback={<WindowLoading />}><SettingsContent destination={payload} {...commonProps} onWallpaperChange={setWallpaper} /></Suspense>;
     case "safari":
       return <Suspense fallback={<WindowLoading />}><SafariContent {...commonProps} /></Suspense>;
     case "music":

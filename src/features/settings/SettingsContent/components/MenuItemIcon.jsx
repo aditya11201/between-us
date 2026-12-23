@@ -8,5 +8,5 @@ export const MenuItemIcon = memo(({ item }) => {
     return null;
   }, [item]);
 
-  return <span className="tab-icon">{renderIcon()}</span>;
+  return <span aria-hidden="true" className="tab-icon">{renderIcon()}</span>;
 });

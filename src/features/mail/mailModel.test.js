@@ -12,6 +12,8 @@ import {
   moveMessage,
   setMessageUnread,
   toggleMessageFlag,
+  getFlagColor,
+  setMessageFlag,
 } from "./mailModel.js";
 
 test("filters an inbox category by a case-insensitive query", () => {
@@ -284,4 +286,20 @@ test("persists valid sent messages and ignores broken local storage", () => {
     [{ ...legacyMessage, localSent: true }],
   );
   assert.equal(saveSentMessages([message], { setItem() { throw new Error("blocked"); } }), false);
+});
+
+test("Flagged includes legacy orange flags across categories and applies color, search and unread together", () => {
+  const original = createInitialMessages();
+  const options = { mailboxId: "flagged", categoryId: "primary", flagColor: "Orange" };
+  const legacy = getVisibleMessages(original, options);
+  assert.deepEqual(legacy.map(item => item.id), ["payment"]);
+  assert.equal(getFlagColor(legacy[0]), "Orange");
+  const blue = setMessageFlag(original, "payment", "Blue");
+  assert.deepEqual(getVisibleMessages(blue, options), []);
+  const filter = { ...options, flagColor: "Blue", query: "journal", unreadOnly: true };
+  assert.equal(getVisibleMessages(blue, filter).length, 1);
+  assert.equal(getVisibleMessages(setMessageUnread(blue, "payment", false), filter).length, 0);
+  assert.equal(getVisibleMessages(blue, { ...filter, query: "missing" }).length, 0);
+  assert.equal(getMailboxCount(toggleMessageFlag(blue, "payment"), "flagged"), 0);
+  assert.equal(getFlagColor(legacy[0]), "Orange");
 });

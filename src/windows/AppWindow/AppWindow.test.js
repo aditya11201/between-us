@@ -149,3 +149,54 @@ test("restores an active window after its geometry is maximized and restored ext
   assert.equal(appWindow.style.width, "780px");
   assert.equal(appWindow.style.height, "520px");
 });
+
+test("activation restores editor focus, minimize removes keyboard access", async () => {
+  mountedContainer = document.createElement("div");
+  document.body.append(mountedContainer);
+  mountedRoot = createRoot(mountedContainer);
+  const render = async (isActive, isMinimized = false) => act(async () => {
+    mountedRoot.render(React.createElement(AppWindow, {
+      win: { id: "notes", x: 100, y: 80, width: 620, height: 440, zIndex: 101 },
+      onFocus: () => {},
+      isActive, isMinimized,
+    }, React.createElement("textarea")));
+  });
+
+  await render(true);
+  const shell = mountedContainer.querySelector(".app-window");
+  const editor = shell.querySelector("textarea");
+  assert.ok(shell.contains(document.activeElement));
+  editor.focus();
+  await render(false, true);
+  assert.ok(shell.hasAttribute("inert"));
+  editor.blur();
+  await render(true);
+  assert.equal(shell.hasAttribute("inert"), false);
+  assert.ok(document.activeElement === editor);
+});
+
+test("Zoom skips paused transitions in hidden tabs and resumes normal motion on return", async (t) => {
+  const win = { id: "notes", x: 0, y: 28, width: 620, height: 440, zIndex: 101 };
+  mountedContainer = document.createElement("div");
+  document.body.append(mountedContainer);
+  mountedRoot = createRoot(mountedContainer);
+  const render = width => act(async () => mountedRoot.render(
+    React.createElement(AppWindow, { win: { ...win, width }, isActive: true }),
+  ));
+  const visibility = async value => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value });
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  };
+  t.after(() => { delete document.visibilityState; });
+
+  await render(620);
+  const shell = mountedContainer.querySelector(".app-window");
+  await visibility("hidden");
+  assert.equal(shell.style.transition, "none");
+  await render(1068);
+  assert.equal(shell.style.width, "1068px");
+  assert.equal(shell.style.transition, "none");
+  await visibility("visible");
+  assert.equal(shell.style.transition, "");
+  assert.equal(mountedContainer.querySelector(".app-window"), shell);
+});
