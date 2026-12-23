@@ -1,293 +1,42 @@
-@use "../../base/variables" as *;
-
 // =========================================================
 // Calendar Dark Theme
 // Стили тёмной темы для приложения Calendar
 // =========================================================
 
 .dark-theme {
-  /* ── Title Bar ── */
-  .calendar-titlebar {
-    border-bottom-color: $white-10;
-  }
-
-  /* ── Toolbar ── */
-  .calendar-toolbar-btn {
-    background: rgba(58, 58, 60, 0.8);
-    color: rgba(255, 255, 255, 0.9);
-    border-color: $white-10;
-
-    &:hover {
-      background: rgba(58, 58, 60, 1);
-      border-color: rgba(255, 255, 255, 0.2);
-    }
-  }
-
-  .calendar-view-switcher {
-    background: rgba(0, 0, 0, 0.3);
-  }
-
-  .calendar-view-btn {
-    color: rgba(255, 255, 255, 0.6);
-
-    &.active {
-      background: rgba(58, 58, 60, 0.9);
-      color: rgba(255, 255, 255, 0.9);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-    }
-
-    &:hover:not(.active) {
-      color: rgba(255, 255, 255, 0.8);
-    }
-  }
-
-  .calendar-search {
-    background: rgba(0, 0, 0, 0.3);
-  }
-
-  .calendar-search-icon {
-    color: rgba(255, 255, 255, 0.4);
-  }
-
-  .calendar-search-input {
-    color: rgba(255, 255, 255, 0.9);
-
-    &::placeholder {
-      color: rgba(255, 255, 255, 0.4);
-    }
-  }
-
-  /* ── Sidebar ── */
-  .calendar-sidebar {
-    border-right-color: $white-10;
-  }
-
-  .calendar-create-btn {
-    background: rgba(10, 132, 255, 0.2);
-    color: #0a84ff;
-
-    &:hover {
-      background: rgba(10, 132, 255, 0.25);
-    }
-  }
-
-  .calendar-section-title {
-    color: rgba(255, 255, 255, 0.4);
-  }
-
-  .calendar-list-item {
-    &:hover {
-      background: $white-08;
-    }
-  }
-
-  .calendar-list-name {
-    color: rgba(255, 255, 255, 0.8);
-  }
-
-  /* ── Mini Calendar ── */
-  .calendar-mini-wrapper {
-    border-top-color: $white-10;
-  }
-
-  .calendar-mini-title {
-    color: rgba(255, 255, 255, 0.8);
-  }
-
-  .calendar-mini-nav {
-    background: $white-10;
-    color: rgba(255, 255, 255, 0.6);
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-  }
-
-  .calendar-mini-day-name {
-    color: rgba(255, 255, 255, 0.4);
-  }
-
-  .calendar-mini-day {
-    color: rgba(255, 255, 255, 0.7);
-
-    &:hover:not(.empty) {
-      background: $white-10;
-    }
-
-    &.selected:not(.today) {
-      background: rgba(255, 255, 255, 0.2);
-    }
-  }
-
-  /* ── Main Calendar ── */
-  .calendar-main {
-    background: rgba(30, 30, 30, 0.98);
-  }
-
-  .calendar-main-header {
-    border-bottom-color: $white-10;
-  }
-
-  .calendar-main-title {
-    color: rgba(255, 255, 255, 0.9);
-  }
-
-  .calendar-nav-btn,
-  .calendar-today-btn {
-    background: rgba(58, 58, 60, 0.8);
-    color: rgba(255, 255, 255, 0.8);
-    border-color: $white-10;
-
-    &:hover {
-      background: rgba(58, 58, 60, 1);
-      border-color: rgba(255, 255, 255, 0.2);
-    }
-  }
-
-  /* ── Weekdays ── */
-  .calendar-weekdays {
-    background: rgba(44, 44, 46, 0.6);
-    border-bottom-color: $white-10;
-  }
-
-  .calendar-weekday {
-    border-right-color: $white-08;
-  }
-
-  .calendar-weekday-name {
-    color: rgba(255, 255, 255, 0.5);
-  }
-
-  .calendar-weekday-full {
-    color: rgba(255, 255, 255, 0.35);
-  }
-
-  /* ── Calendar Grid ── */
-  .calendar-day {
-    border-right-color: $white-08;
-    border-bottom-color: $white-08;
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.05);
-    }
-
-    &.other-month {
-      background: rgba(0, 0, 0, 0.15);
-    }
-
-    &.other-month .calendar-day-num {
-      color: rgba(255, 255, 255, 0.3);
-    }
-
-    &.today {
-      background: rgba(255, 59, 48, 0.15);
-    }
-
-    &.selected {
-      background: rgba(10, 132, 255, 0.2);
-    }
-  }
-
-  .calendar-day-num {
-    color: rgba(255, 255, 255, 0.8);
+  .calendar, .calendar-event-detail {
+    color-scheme: dark;
+    --cal-bg: #1e1e1e;
+    --cal-weekend: #262626;
+    --cal-line: #3d3d3d;
+    --cal-text: #e2e2e2;
+    --cal-text-2: #9a9a9a;
+    --cal-text-dim: #727272;
+    --cal-sidebar: #1c1c1c;
+    --cal-border: #3d3d3d;
+    --cal-control: #313131;
+    --cal-red: #eb4d47;
+    --cal-today: #eb4d47;
+    --cal-today-text: #1c1c1c;
+    --cal-panel: #1f1f1ff2;
+    --cal-section: #2a2a2a;
+    --cal-field: #1e1e1e;
+    --cal-shadow: 0 12px 36px #0009;
   }
 
   .calendar-day-event {
-    background: #5d4372;
-
-    &.birthday {
-      background: #2d5244;
-    }
+    --event-pill: color-mix(in srgb, var(--event-color) 30%, transparent);
+    --event-block: color-mix(in srgb, var(--event-color) 25%, transparent);
+    --event-text: color-mix(in srgb, var(--event-color) 60%, white);
   }
 
-  .calendar-event-indicator {
-    background: #b78df2;
-  }
+  .calendar-event-detail { --cal-control: #3d3d3d; }
 
-  .calendar-event-title {
-    color: #cfa8f5;
-  }
-
-  .calendar-day-event.birthday .calendar-event-indicator {
-    background: #7fd7a5;
-    color: #0e2b1c;
-  }
-
-  .calendar-day-more {
-    color: rgba(255, 255, 255, 0.5);
-  }
-
-  /* ── Event Popup ── */
-  .calendar-event-popup {
-    background: rgba(44, 44, 46, 0.98);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px $white-10;
-  }
-
-  .calendar-popup-title {
-    color: rgba(255, 255, 255, 0.8);
-  }
-
-  .calendar-popup-close {
-    background: $white-10;
-    color: rgba(255, 255, 255, 0.5);
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-  }
-
-  .calendar-popup-input {
-    background: rgba(58, 58, 60, 1);
-    color: rgba(255, 255, 255, 0.9);
-    border-color: rgba(255, 255, 255, 0.15);
-
-    &::placeholder {
-      color: rgba(255, 255, 255, 0.4);
-    }
-
-    &:focus {
-      border-color: #0a84ff;
-    }
-  }
-
-  .calendar-popup-add {
-    background: #0a84ff;
-
-    &:hover {
-      background: #007aff;
-    }
-  }
-
-  .calendar-popup-repeat {
-    color: rgba(255, 255, 255, 0.65);
-  }
-
-  .calendar-event-detail {
-    background: rgba(28, 29, 31, 0.78);
-    border-color: #9aa0a6;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
-  }
-
-  .calendar-event-detail-header h2 {
-    color: rgba(255, 255, 255, 0.9);
-  }
-
-  .calendar-event-detail-color,
-  .calendar-event-detail-repeat-settings,
-  .calendar-event-detail-unsubscribe {
-    background: #3c4043;
-  }
-
-  .calendar-event-detail-header,
-  .calendar-event-detail-when {
-    background: #2a2b2e;
-  }
-
-  .calendar-event-detail-dot {
-    background: #b78df2;
-
-    &.birthday {
-      background: #7fd7a5;
-    }
+  .app-window--inactive .calendar {
+    --cal-sidebar: #292929;
+    --cal-border: transparent;
+    --cal-toolbar-text: #9a9a9a;
+    --cal-today: #8a8a8a;
+    --cal-today-text: #1e1e1e;
   }
 }

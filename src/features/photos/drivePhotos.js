@@ -4,15 +4,16 @@ import {
   getDriveFolderId,
   getDriveApiKey,
 } from "./driveConfig.js";
+import { parseTime } from "./photosViewModel.js";
 
 const DRIVE_IMAGE_URL = "https://lh3.googleusercontent.com/d/";
 const DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 const DRIVE_ROOT_SECTION = { id: "drive-photos", label: "Drive Photos" };
 
-function resolveTakenAt(file) {
-  const raw = file?.imageMediaMetadata?.time ?? file?.createdTime ?? null;
-  if (typeof raw !== "string" || !raw.trim() || Number.isNaN(Date.parse(raw))) return null;
-  return raw;
+function resolveTimes(file) {
+  const capturedAt = parseTime(file.imageMediaMetadata?.time)?.toISOString() ?? null;
+  const uploadedAt = parseTime(file.createdTime)?.toISOString() ?? null;
+  return { capturedAt, uploadedAt, takenAt: capturedAt ?? uploadedAt };
 }
 
 function driveMediaUrl(fileId) {
@@ -38,7 +39,7 @@ export function mapDriveFiles(files, sectionId, sectionLabel) {
         name: file.name,
         url: mediaType === "video" ? driveMediaUrl(file.id) : `${DRIVE_IMAGE_URL}${file.id}`,
         mediaType,
-        takenAt: resolveTakenAt(file),
+        ...resolveTimes(file),
       };
     })
     .sort((left, right) => {

@@ -7,7 +7,12 @@ import {
   addSongToPlaylist,
   createPlaylist,
   deletePlaylist,
+  describeSongs,
   filterMusicCatalog,
+  freePlaylistName,
+  getRecentAlbums,
+  sortBy,
+  sortSongs,
   getNextSong,
   getPlaylistSongs,
   getPreviousAction,
@@ -172,6 +177,57 @@ test("groups artists and orders recent songs by addedAt", () => {
   assert.deepEqual(getRecentlyAdded(catalog).map((song) => song.id), ["d", "c", "b", "a"]);
   assert.deepEqual(groupArtists([]), []);
   assert.deepEqual(getRecentlyAdded([]), []);
+});
+
+test("sorts songs with the playable ones first, in both directions", () => {
+  const sample = (id, title, duration, src, artist = "Sample") => ({ id, title, duration, src, artist });
+  const list = [
+    sample("a", "Beta", "10:05", "/a"),
+    sample("b", "Alpha", "3:20", ""),
+    sample("c", "alto", "9:59", "/c"),
+    sample("d", "Gamma", "1:02:03", ""),
+    sample("e", "Delta", undefined, "/e"),
+  ];
+  const ids = (key, descending) => sortSongs(list, key, descending).map(song => song.id).join("");
+  assert.equal(ids("title"), "caebd");
+  assert.equal(ids("title", true), "eacdb");
+  assert.equal(ids("time"), "ecabd");
+  assert.equal(ids("time", true), "acedb");
+  // Equal and missing values keep the order of the library.
+  assert.equal(ids("artist"), "acebd");
+  assert.equal(ids("artist", true), "acebd");
+  assert.equal(ids("genre"), "acebd");
+  assert.equal(list[0].id, "a");
+  assert.deepEqual(sortBy([{ name: "b" }, { name: "a" }], item => item.name), [{ name: "a" }, { name: "b" }]);
+});
+
+test("describes a list by its number of songs and whole minutes", () => {
+  const list = (...durations) => durations.map(duration => ({ duration }));
+  assert.equal(describeSongs(list("2:49")), "1 song, 3 minutes");
+  assert.equal(describeSongs(list("0:20", "0:10")), "2 songs, 1 minute");
+  assert.equal(describeSongs(list("3:06", "3:24", "4:23", "16:12", "3:33", "2:55")), "6 songs, 34 minutes");
+  assert.equal(describeSongs(list("59:50", "0:10")), "2 songs, 1 hour");
+  assert.equal(describeSongs(list("1:00:00", "1:01:00", "0:10")), "3 songs, 2 hours 1 minute");
+  assert.equal(describeSongs(list(undefined, "")), "2 songs");
+});
+
+test("finds a playlist name that is still free", () => {
+  assert.equal(freePlaylistName([]), "New Playlist");
+  let { playlists } = createPlaylist([], "new playlist");
+  assert.equal(freePlaylistName(playlists), "New Playlist 2");
+  ({ playlists } = createPlaylist(playlists, "New Playlist 2"));
+  assert.equal(freePlaylistName(playlists), "New Playlist 3");
+  assert.equal(createPlaylist(playlists, freePlaylistName(playlists)).playlist.name, "New Playlist 3");
+});
+
+test("orders albums by their newest song", () => {
+  const song = (id, album, addedAt) => ({ id, title: id, artist: "Sample", album, addedAt, src: "/a" });
+  const albums = getRecentAlbums([
+    song("a", "First", "2026-01-01"), song("b", "Second", "2026-02-01"),
+    song("c", "First", "2026-03-01"), song("d", "Third", ""),
+  ]);
+  assert.deepEqual(albums.map(album => album.name), ["First", "Second", "Third"]);
+  assert.deepEqual(albums[0].songs.map(item => item.id), ["a", "c"]);
 });
 
 test("supports the local playlist round-trip", () => {

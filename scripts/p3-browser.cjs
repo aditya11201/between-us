@@ -48,24 +48,26 @@ async function verify(page) {
   await page.keyboard.type("12+3=");
   assert.equal(await value.innerText(),"15");
   await click("History");
-  await click("12 + 3 = 15");
+  const entries = find(".calculator__sidebar").getByRole("button").filter({ hasText: "12+3" });
+  await entries.first().click();
   assert.equal(await value.innerText(),"15");
-  await click("Calculator Mode");
-  await click("Scientific");
-  await click("x²");
+  const mode = async name => {
+    await click("Calculator Mode");
+    await page.getByText(name, { exact: true }).last().click();
+  };
+  await mode("Scientific");
+  await click("X Squared");
+  await click("Equals");
   assert.equal(await value.innerText(),"225");
   assert.ok(await find(".calculator").evaluate(el => el.scrollHeight <= el.clientHeight));
-  await click("History");
+  await entries.first().focus();
   await key("Escape");
   assert.ok(await button("History").evaluate(el => el === document.activeElement));
   assert.equal(await value.innerText(),"225");
-  await click("History");
   await click("Clear History");
-  await click("History");
   await page.getByText("No calculations yet").waitFor();
-  await key("Escape");
-  await click("Calculator Mode");
-  await click("Basic");
+  await click("History");
+  await mode("Basic");
   console.log("PASS fixed Dock hit target, hover, active/inactive shadow, history, scientific keys, Escape and focus");
 
   await click("Minimize Calculator");

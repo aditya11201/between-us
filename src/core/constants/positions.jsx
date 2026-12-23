@@ -11,12 +11,13 @@ const INITIAL_WINDOW_SIZES = {
   notes: { w: 620, h: 440 },
   terminal: { w: 660, h: 420 },
   settings: { w: 520, h: 400 },
-  music: { w: 960, h: 620 },
+  music: { w: 980, h: 600 },
   safari: { w: 780, h: 520 },
-  photos: { w: 980, h: 650 },
+  photos: { w: 1200, h: 720 },
   mail: { w: 1120, h: 700 },
   preview: { w: 720, h: 560 },
-  calculator: { w: 250, h: 420 },
+  calculator: { w: 232, h: 410 },
+  calendar: { w: 935, h: 598 },
 };
 
 export function getInitialWindowBounds(appId, viewportWidth = 1280, viewportHeight = 800) {

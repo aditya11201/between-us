@@ -16,13 +16,17 @@ const minimums = {
   calculator: [232, 410],
 };
 
+export const MINI_PLAYER = [320, 146];
+const MINI_PLAYER_PANEL = 600;
+
 export function readViewport() {
   return { width: window.innerWidth, height: window.innerHeight };
 }
 
 export function fitWindow(win, viewport, resizing = false) {
   const mini = win.layout === "mini";
-  const [minWidth, minHeight] = mini ? [420, 92] : minimums[win.id.split(":")[0]] ?? [320, 220];
+  const [minWidth, baseHeight] = mini ? MINI_PLAYER : minimums[win.id.split(":")[0]] ?? [320, 220];
+  const minHeight = baseHeight + (mini && win.miniPanel ? MINI_PLAYER_PANEL : 0);
   const fixed = mini || win.id === "calculator";
   const right = viewport.width;
   const bottom = Math.max(MENU_HEIGHT + 1, viewport.height - (viewport.dockSpace ?? DOCK_SPACE));
@@ -38,7 +42,7 @@ export function fitWindow(win, viewport, resizing = false) {
     return { ...win, x, y, width, height };
   }
 
-  const width = Math.min(fixed ? minWidth : Math.max(minWidth, win.width), resizing ? right - win.x : right);
+  const width = Math.min(mini ? minWidth : Math.max(minWidth, win.width), resizing ? right - win.x : right);
   const height = Math.min(fixed ? minHeight : Math.max(Math.min(minHeight, bottom - MENU_HEIGHT - 32), win.height), bottom - (resizing ? win.y : MENU_HEIGHT));
   const x = Math.max(0, Math.min(win.x, right - width));
   const y = Math.max(MENU_HEIGHT, Math.min(win.y, bottom - height));

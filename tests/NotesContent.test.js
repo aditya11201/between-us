@@ -190,9 +190,12 @@ test("Calculator sign and delete preserve entered fractional zeroes", async () =
   const value = container.querySelector(".calculator__value");
   for (const key of ["1", ",", "0", "0"]) await press(container, key);
   await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "+/−").click());
-  assert.equal(value.textContent, (-1).toLocaleString(undefined, { minimumFractionDigits: 2 }));
+  const negative = places => `(-${(1).toLocaleString(undefined, { minimumFractionDigits: places })})`;
+  assert.equal(value.textContent, negative(2));
   await press(container, "Backspace");
-  assert.equal(value.textContent, (-1).toLocaleString(undefined, { minimumFractionDigits: 1 }));
+  assert.equal(value.textContent, negative(2));
+  await press(container, "Backspace");
+  assert.equal(value.textContent, negative(1));
 });
 
 test("Notes keeps the old selection and blank drafts when creating a folder and reopening a new note", async () => {

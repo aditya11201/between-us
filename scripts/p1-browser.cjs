@@ -148,7 +148,7 @@ async function verify(page) {
   await launch("Music");
   await find(".music").waitFor();
   await choose("Song", "Songs");
-  assert.equal(await find(".music-table tbody tr").count(), 6);
+  assert.equal(await find(".music-table tbody tr:not([aria-disabled=true])").count(), 6);
   await launch("Mail");
   await find(".mail").waitFor();
   await choose("Message", "New Message");

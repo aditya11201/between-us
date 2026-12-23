@@ -10,13 +10,13 @@ const handles = {
   Finder: ".finder-toolbar",
   Safari: ".sf__toolbar-top",
   Calendar: ".calendar-titlebar",
-  Music: ".music-header",
+  Music: ".music-toolbar",
   Mail: ".mail__window-header, .mail__titlebar",
   Notes: ".notes-titlebar",
   Terminal: ".terminal-window-header",
   Settings: ".sidebar-drag-handle",
   Calculator: ".calculator__value",
-  Photos: ".photos-window-header",
+  Photos: ".photos-toolbar",
   Preview: ".photos-preview__titlebar",
 };
 (async () => {
@@ -98,16 +98,13 @@ const handles = {
         const idle = win.locator(".music-player-idle");
         await idle.screenshot({ path: dir + "/Music-idle.png" });
         await win.locator(".music-table tbody tr").first().dblclick();
-        const player = win.locator(".music-now-playing");
+        const player = win.locator(".music-player");
+        await player.getByRole("button", { name: "Pause", exact: true }).click({ trial: true });
         await player.screenshot({ path: dir + "/Music-playing.png" });
-        for (const element of [
-          win.locator(".music-ctrl-btn--play"),
-          win.locator(".music-volume-slider"),
-          win.locator(".music-progress input"),
-        ]) {
-          await element.click({ trial: true });
-        }
-        await win.locator(".music-ctrl-btn--play").click();
+        await win.locator(".music-progress input").click({ trial: true });
+        await player.getByRole("button", { name: "Volume", exact: true }).click();
+        await win.locator(".music-volume-slider").click({ trial: true });
+        await player.getByRole("button", { name: "Pause", exact: true }).click();
       }
       if (name === "Mail") {
         const group = win.locator(".mail__group").first();
@@ -165,7 +162,7 @@ const handles = {
         assert.equal(await button("Actual Size").innerText(), "100%");
         await button("Zoom in").focus();
         await page.keyboard.press("Meta+=");
-        assert.equal(await button("Actual Size").innerText(), "125%");
+        assert.equal(await button("Actual Size").innerText(), "150%");
         await page.keyboard.press("Meta+0");
         assert.ok(await button("Actual Size").isDisabled());
       }

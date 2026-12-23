@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState, useReducer, useLayoutEffect } from "react";
-import { readViewport, fitWindow, centerWindow } from "@/windows/AppWindow/windowGeometry";
+import { MINI_PLAYER, readViewport, fitWindow, centerWindow } from "@/windows/AppWindow/windowGeometry";
 import { getInitialWindowBounds } from "@/core/constants/positions";
 
 const WindowManagerContext = createContext(null);
@@ -104,25 +104,35 @@ export function windowReducer(state, action) {
           if (appId === "music" && layout === "mini") {
             if (win.layout === "mini") return win;
             const { x, y, isMaximized } = win;
-            return { ...win, layout, isMaximized: false, restore: { x, y, isMaximized, layout: win.layout } };
+            const [width, height] = MINI_PLAYER;
+            const { viewport } = action.payload;
+            const shown = viewport ? fitWindow(win, viewport) : win;
+            const miniAt = win.miniAt ?? {
+              x: Math.round(shown.x + (shown.width - width) / 2),
+              y: Math.round(shown.y + (shown.height - height) / 4),
+            };
+            return { ...win, ...miniAt, layout, isMaximized: false, restore: { x, y, isMaximized, layout: win.layout } };
           }
           if (win.layout === "mini") {
             const { restore, ...current } = win;
-            if (!layout) return { ...current, ...restore };
-            return { ...current, ...restore, layout, isMaximized: true };
+            const full = { ...current, ...restore, miniAt: { x: win.x, y: win.y } };
+            return layout ? { ...full, layout, isMaximized: true } : full;
           }
           return { ...win, layout,
             isMaximized: action.type === "LAYOUT" ? Boolean(layout) : !win.isMaximized };
         }),
       };
 
-    case "UPDATE_RECT":
+    // A function gets the remembered window, which the screen may show smaller.
+    case "UPDATE_RECT": {
+      const { rect } = action.payload;
       return {
         ...state,
         windows: state.windows.map(win => win.id === appId && !win.isMaximized
-          ? { ...win, ...action.payload.rect }
+          ? { ...win, ...(typeof rect === "function" ? rect(win) : rect) }
           : win),
       };
+    }
 
     case "DESKTOP":
       return { ...state, activeWin: null };
@@ -171,9 +181,10 @@ export function WindowManagerProvider({ children, dockSpace = 80 }) {
     },
     closeWindow: appId => dispatch({ type: "CLOSE", payload: { appId } }),
     minimizeWindow: appId => dispatch({ type: "MINIMIZE", payload: { appId } }),
-    layoutWindow: (appId, layout) => dispatch(layout === "center"
-      ? { type: "CENTER", payload: { appId, viewport: { ...readViewport(), dockSpace } } }
-      : { type: "LAYOUT", payload: { appId, layout } }),
+    layoutWindow: (appId, layout) => dispatch({
+      type: layout === "center" ? "CENTER" : "LAYOUT",
+      payload: { appId, layout, viewport: { ...readViewport(), dockSpace } },
+    }),
     maximizeWindow: appId => dispatch({ type: "MAXIMIZE", payload: { appId } }),
     focusDesktop: () => dispatch({ type: "DESKTOP", payload: {} }),
     focusWindow: appId => dispatch({ type: "FOCUS", payload: { appId } }),

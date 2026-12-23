@@ -25,12 +25,9 @@ import {
   FiX,
 } from "react-icons/fi";
 import { matchesQuery } from "@/utils/search.js";
-import { clampSliderValue } from "@/features/menubar/MenuBar/sliderMath.js";
 import { WindowContext } from "@/windows/AppWindow/AppWindow";
-
-function clampZoom(value) {
-  return clampSliderValue(Number(value.toFixed(2)), 0.25, 4);
-}
+import { clampZoom, stepZoom } from "./photoPreviewModel.js";
+import { sharePhotos } from "./sharePhotos.js";
 
 function getMediaFiles(fileList) {
   return Array.from(fileList ?? []).filter((file) =>
@@ -443,7 +440,7 @@ export function PhotoPreviewContent({ photo }) {
       && ["+", "=", "-", "0"].includes(event.key) && !event.target.closest?.("input, textarea")) {
       event.preventDefault();
       setFitMode(false);
-      setZoom(value => event.key === "0" ? 1 : clampZoom(value + (event.key === "-" ? -0.25 : 0.25)));
+      setZoom(value => event.key === "0" ? 1 : stepZoom(value, event.key === "-" ? -1 : 1));
       return;
     }
     if (
@@ -457,11 +454,11 @@ export function PhotoPreviewContent({ photo }) {
     if (event.key === "+" || event.key === "=") {
       event.preventDefault();
       setFitMode(false);
-      setZoom((value) => clampZoom(value + 0.25));
+      setZoom((value) => stepZoom(value, 1));
     } else if (event.key === "-") {
       event.preventDefault();
       setFitMode(false);
-      setZoom((value) => clampZoom(value - 0.25));
+      setZoom((value) => stepZoom(value, -1));
     } else if (event.key === "0" || event.key.toLowerCase() === "f") {
       event.preventDefault();
       handleFit();
@@ -486,44 +483,9 @@ export function PhotoPreviewContent({ photo }) {
   }, [activePhoto.mediaType, activePhotoId, handleFit, handleRotate, handleSelectPhoto, showInfo, visibleItems]);
 
   const handleShare = useCallback(async () => {
-    if (!activePhoto.url) {
-      setActionNotice("There is no image URL to share.");
-      return;
-    }
-
-    try {
-      const shareUrl =
-        typeof window !== "undefined" && window.location?.href
-          ? new URL(activePhoto.url, window.location.href).href
-          : activePhoto.url;
-      if (activePhoto.file) {
-        const canShareFile =
-          typeof navigator !== "undefined" &&
-          typeof navigator.share === "function" &&
-          (typeof navigator.canShare !== "function" ||
-            navigator.canShare({ files: [activePhoto.file] }));
-        if (canShareFile) {
-          await navigator.share({ title: activePhoto.name, files: [activePhoto.file] });
-          setActionNotice("Image shared.");
-        } else {
-          setActionNotice("Local previews cannot be shared without uploading them.");
-        }
-      } else if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        await navigator.share({ title: activePhoto.name, url: shareUrl });
-        setActionNotice("Image shared.");
-      } else if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.clipboard?.writeText === "function"
-      ) {
-        await navigator.clipboard.writeText(shareUrl);
-        setActionNotice("Image URL copied.");
-      } else {
-        setActionNotice("Sharing is unavailable in this browser.");
-      }
-    } catch (error) {
-      if (error?.name !== "AbortError") setActionNotice("Image could not be shared.");
-    }
-  }, [activePhoto.name, activePhoto.url]);
+    const notice = await sharePhotos([activePhoto]);
+    if (notice) setActionNotice(notice);
+  }, [activePhoto]);
 
   const handleDrop = (event) => {
     event.preventDefault();
@@ -578,7 +540,7 @@ export function PhotoPreviewContent({ photo }) {
             label="Zoom out" disabled={activePhoto.mediaType === "video"}
             onClick={() => {
               setFitMode(false);
-              setZoom((value) => clampZoom(value - 0.25));
+              setZoom((value) => stepZoom(value, -1));
             }}
           />
           <button className="photos-preview__zoom-value" aria-label="Actual Size" title="Actual Size (⌘0)"
@@ -591,7 +553,7 @@ export function PhotoPreviewContent({ photo }) {
             label="Zoom in" disabled={activePhoto.mediaType === "video"}
             onClick={() => {
               setFitMode(false);
-              setZoom((value) => clampZoom(value + 0.25));
+              setZoom((value) => stepZoom(value, 1));
             }}
           />
           <PreviewIconButton

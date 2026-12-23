@@ -75,7 +75,7 @@
     border-radius: 20px;
   }
 
-  &[data-window-id="calculator"] {
+  &:is([data-window-id="calculator"], [data-window-id="music"], [data-window-id="photos"]) {
     border-radius: 26px;
   }
 

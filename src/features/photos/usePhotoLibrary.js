@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { photoCatalog, photoSections } from "./photoCatalog.js";
 import { fetchDrivePhotos } from "./drivePhotos.js";
 import { isDriveConfigured } from "./driveConfig.js";
-import { FAVORITES_SECTION_ID, mergePhotoLibrary, withVirtualFavorites, withVirtualMediaViews } from "./photoLibraryModel.js";
+import { FAVORITES_SECTION_ID, mergePhotoLibrary } from "./photoLibraryModel.js";
 import { loadFavoriteIds, toggleFavoriteId } from "./photoFavoritesModel.js";
 const emptyDrive = { photos: [], sections: [], favoriteIds: [] };
 
@@ -48,13 +48,9 @@ export function usePhotoLibrary() {
     for (const id of driveData.favoriteIds ?? []) seeded.add(id);
     return seeded;
   }, [merged.sections, likedIds, driveData.favoriteIds]);
-  const sections = useMemo(
-    () => withVirtualMediaViews(withVirtualFavorites(merged.sections, effectiveFavorites)),
-    [merged.sections, effectiveFavorites],
-  );
   return {
     catalog: merged.catalog,
-    sections,
+    sections: merged.sections,
     status,
     refresh: () => setAttempt(n => n + 1),
     favoriteIds: effectiveFavorites,

@@ -28,7 +28,7 @@ const PhotoPreviewContent = lazy(() =>
 
 export const renderAppContent = (
   appId,
-  { closeWindow, minimizeWindow, maximizeWindow, setWallpaper, openApp, payload },
+  { closeWindow, minimizeWindow, maximizeWindow, onResize, setWallpaper, openApp, payload },
 ) => {
   const commonProps = {
     onClose: () => closeWindow(appId),
@@ -58,11 +58,11 @@ export const renderAppContent = (
     case "safari":
       return <Suspense fallback={<WindowLoading />}><SafariContent {...commonProps} /></Suspense>;
     case "music":
-      return <Suspense fallback={<WindowLoading />}><MusicContent {...commonProps} payload={payload} /></Suspense>;
+      return <Suspense fallback={<WindowLoading />}><MusicContent {...commonProps} payload={payload} onResize={onResize} /></Suspense>;
     case "calendar":
       return <Suspense fallback={<WindowLoading />}><CalendarContent {...commonProps} /></Suspense>;
     case "calculator":
-      return <Suspense fallback={<WindowLoading />}><CalculatorContent {...commonProps} /></Suspense>;
+      return <Suspense fallback={<WindowLoading />}><CalculatorContent {...commonProps} onResize={onResize} /></Suspense>;
     case "photos":
       return (
         <Suspense fallback={<WindowLoading />}>

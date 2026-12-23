@@ -1,40 +1,105 @@
-import React, { useState, useCallback, useLayoutEffect, useRef, memo, useContext } from "react";
-import { FiDelete, FiCheck } from "react-icons/fi";
-import { BsCalculator } from "react-icons/bs";
+import React, { useState, useCallback, useLayoutEffect, useReducer, useRef, memo, useContext } from "react";
+import { FiCheck } from "react-icons/fi";
 import { WindowContext } from "@/windows";
+import { ContextMenu } from "@/ui";
+import { SECOND, clearLabel, createFormat, display, drawEntry, initialState, press } from "./calculatorModel.js";
 
-const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 10 });
-const decimal = numberFormat.formatToParts(1.1).find(part => part.type === "decimal").value;
-const digits = Array.from({ length: 10 }, (_, i) => numberFormat.format(i));
+const format = createFormat();
 
-const functions = [
-  ["x²", x => x * x],
-  ["√x", Math.sqrt],
-  ["1/x", x => 1 / x],
-  ["ln", Math.log],
+const BASIC_WIDTH = 232;
+const SCIENTIFIC_WIDTH = 676;
+const HISTORY_WIDTH = 228;
+
+const ROWS = [
+  ["(", ")", "mc", "m+", "m-", "mr", "delete", "clear", "%", "÷"],
+  ["2nd", "x²", "x³", "xʸ", "eˣ", "10ˣ", "7", "8", "9", "×"],
+  ["1/x", "²√", "³√", "ʸ√", "ln", "log", "4", "5", "6", "-"],
+  ["x!", "sin", "cos", "tan", "e", "EE", "1", "2", "3", "+"],
+  ["Rand", "sinh", "cosh", "tanh", "π", "Rad", "sign", "0", ".", "="],
 ];
 
-function formatEntry(raw) {
-  if (raw.includes("e")) return numberFormat.format(raw);
-  const [whole, fraction] = raw.split(".");
-  const tail = fraction === undefined ? "" : decimal + fraction.replace(/\d/g, n => digits[n]);
-  return numberFormat.format(whole) + tail;
-}
+const glyph = (path, extra) => (
+  <svg className="calc__glyph" viewBox="-13 -13 26 26" aria-hidden="true"><path d={path} />{extra}</svg>
+);
+const radical = degree => <>
+  <sup className="calc__degree">{degree}</sup>
+  <svg className="calc__radical" viewBox="0 0 19 18" aria-hidden="true"><path d="M.7 11.3 3.4 17.2 8 .7H18.6" /></svg>x
+</>;
+const inverse = name => <>{name}<sup>-1</sup></>;
 
-const CalculatorButton = memo(function CalculatorButton({ 
-  label, 
-  onClick, 
-  className = "", 
+// [label, spoken name], in the words of Calculator on macOS.
+const KEYS = {
+  "(": ["(", "Open Parenthesis"],
+  ")": [")", "Close Parenthesis"],
+  mc: ["mc", "Clear Memory"],
+  "m+": ["m+", "Add to Memory"],
+  "m-": ["m-", "Subtract from Memory"],
+  mr: ["mr", "Recall Memory"],
+  delete: [glyph("M-3.1-8.2H6.3a2.5 2.5 0 0 1 2.5 2.5V5.9a2.5 2.5 0 0 1-2.5 2.5H-3.1a2.5 2.5 0 0 1-1.8-.8L-10.9 1.2a1.6 1.6 0 0 1 0-2.2L-4.9-7.4a2.5 2.5 0 0 1 1.8-.8ZM-2.6-3.3 4.2 3.5M4.2-3.3-2.6 3.5"), "Delete"],
+  "%": [glyph("M-5.7 9.4 6.1-8.6", <><ellipse cx="-5.8" cy="-4.7" rx="3" ry="4.2" /><ellipse cx="6.2" cy="5.5" rx="3" ry="4.2" /></>), "Percent"],
+  "÷": [glyph("M-7.8 0H7.8", <><circle cy="-6.2" r=".75" /><circle cy="6.2" r=".75" /></>), "Divide"],
+  "×": [glyph("M-6-6 6 6M6-6-6 6"), "Multiply"],
+  "-": [glyph("M-7.8 0H7.8"), "Subtract"],
+  "+": [glyph("M-7.8 0H7.8M0-7.8V7.8"), "Add"],
+  "=": [glyph("M-6.4-3.3H6.4M-6.4 3.3H6.4"), "Equals"],
+  "2nd": [<>2<sup>nd</sup></>, "Secondary Functions"],
+  "x²": [<>x<sup>2</sup></>, "X Squared"],
+  "x³": [<>x<sup>3</sup></>, "X Cubed"],
+  "xʸ": [<>x<sup>y</sup></>, "X to the Y"],
+  "eˣ": [<>𝑒<sup>x</sup></>, "e to the X"],
+  "yˣ": [<>y<sup>x</sup></>, "Y to the X"],
+  "10ˣ": [<>10<sup>x</sup></>, "10 to the X"],
+  "2ˣ": [<>2<sup>x</sup></>, "2 to the X"],
+  "1/x": [<><sup>1</sup>⁄<sub>x</sub></>, "1 over x"],
+  "²√": [radical(2), "Square Root"],
+  "³√": [radical(3), "Cube Root"],
+  "ʸ√": [radical("y"), "Y root of X"],
+  ln: ["ln", "Natural Log"],
+  logʸ: [<>log<sub>y</sub></>, "Log Base Y"],
+  log: [<>log<sub>10</sub></>, "Log Base 10"],
+  "log₂": [<>log<sub>2</sub></>, "Log Base 2"],
+  "x!": ["x!", "X Factorial"],
+  sin: ["sin", "Sine"],
+  cos: ["cos", "Cosine"],
+  tan: ["tan", "Tangent"],
+  "sin⁻¹": [inverse("sin"), "Inverse Sine"],
+  "cos⁻¹": [inverse("cos"), "Inverse Cosine"],
+  "tan⁻¹": [inverse("tan"), "Inverse Tangent"],
+  e: ["𝑒", "e"],
+  EE: ["EE", "Enter Exponent"],
+  Rand: ["Rand", "Random Number"],
+  sinh: ["sinh", "Hyperbolic Sine"],
+  cosh: ["cosh", "Hyperbolic Cosine"],
+  tanh: ["tanh", "Hyperbolic Tangent"],
+  "sinh⁻¹": [inverse("sinh"), "Inverse Hyperbolic Sine"],
+  "cosh⁻¹": [inverse("cosh"), "Inverse Hyperbolic Cosine"],
+  "tanh⁻¹": [inverse("tanh"), "Inverse Hyperbolic Tangent"],
+  π: ["π", "Pi"],
+  sign: [<><sup>+</sup><i>/</i><sub>−</sub></>, "Change Sign"],
+  ".": [format.decimal, "Point"],
+};
+for (let digit = 0; digit < 10; digit++) KEYS[digit] = [format.number(String(digit))];
+
+const TYPED_KEYS = {
+  ",": ".", Enter: "=", "*": "×", "/": "÷", "^": "xʸ", Escape: "clear", Backspace: "delete", Delete: "delete",
+};
+
+const CalculatorButton = memo(function CalculatorButton({
+  name,
+  label,
+  className = "",
   active = false,
   ariaLabel,
+  onPress,
   ...buttonProps
 }) {
   return (
     <button
       className={`calc__btn ${className} ${active ? 'calc__btn--active' : ''}`}
       {...buttonProps}
+      data-key={name}
       aria-label={ariaLabel}
-      onClick={onClick}
+      onClick={() => onPress(name)}
       type="button"
     >
       {label}
@@ -42,141 +107,117 @@ const CalculatorButton = memo(function CalculatorButton({
   );
 });
 
-export function CalculatorContent({ onClose, onMinimize }) {
+function keyClass(name, column) {
+  if (column < 6) return "calc__btn--scientific";
+  if (column === 9) return "calc__btn--operator";
+  return ["delete", "clear", "%"].includes(name) ? "calc__btn--function" : "";
+}
+
+function Parts({ parts }) {
+  return parts.map((part, index) => {
+    if (typeof part === "string") return part;
+    if (part.sub) return <sub key={index}><Parts parts={part.sub} /></sub>;
+    return (
+      <sup key={index} className={part.index && "calculator__degree"}>
+        <Parts parts={part.sup ?? part.index} />
+      </sup>
+    );
+  });
+}
+
+// Shrinks a long line to its box, then keeps the end in view.
+function Line({ parts, size, ...props }) {
+  const line = useRef(null);
+  useLayoutEffect(() => {
+    const box = line.current;
+    box.style.fontSize = `${size}px`;
+    if (box.scrollWidth > box.clientWidth) {
+      box.style.fontSize = `${Math.max(size / 2, Math.floor(size * box.clientWidth / box.scrollWidth))}px`;
+    }
+    box.scrollLeft = box.scrollWidth;
+  });
+  return <div ref={line} {...props}><Parts parts={parts} /></div>;
+}
+
+const HistoryPanel = memo(function HistoryPanel({ history, onRecall, onClear }) {
+  return (
+    <div className="calculator__sidebar" role="region" aria-label="History">
+      {history.length ? <>
+        <h2 className="calculator__sidebar-title">Today</h2>
+        <div className="calculator__entries">
+          {history.map((entry, index) => {
+            const { expression, value } = drawEntry(entry, format);
+            return (
+              <button key={history.length - index} className="calculator__entry" onClick={() => onRecall({ recall: entry })} type="button">
+                <span className="calculator__entry-expression"><Parts parts={expression} /></span>
+                <span className="calculator__entry-result"><Parts parts={value} /></span>
+              </button>
+            );
+          })}
+        </div>
+        <button className="calculator__clear-history" onClick={onClear} type="button">Clear History</button>
+      </> : <p>No calculations yet</p>}
+    </div>
+  );
+});
+
+const MODES = [
+  ["Basic", <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 3.5h5M3.5 1v5M8.5 3.5h5M1.5 8.7l4 4M5.5 8.7l-4 4M8.5 10.7h5M11 8.3v.1M11 13v.1" /></svg>],
+  ["Scientific", <span className="calculator__fx" aria-hidden="true" />],
+];
+
+export function CalculatorContent({ onClose, onMinimize, onResize }) {
   const calculator = useRef(null);
   const { onTitlePointerDown, isActive } = useContext(WindowContext);
-  const [display, setDisplay] = useState('0');
-  const [previousValue, setPreviousValue] = useState(null);
-  const [operation, setOperation] = useState(null);
-  const [waitingForOperand, setWaitingForOperand] = useState(false);
-  const [history, setHistory] = useState('');
-
-  const [panel, setPanel] = useState(null);
+  const [state, dispatch] = useReducer(press, initialState);
+  const [showHistory, setShowHistory] = useState(false);
   const [scientific, setScientific] = useState(false);
-  const [results, setResults] = useState([]);
-  const trigger = useRef(null);
-  const popover = useRef(null);
-  const dismiss = () => {
-    setPanel(null);
-    trigger.current?.focus();
-  };
-  function togglePanel(event, name) {
-    trigger.current = event.currentTarget;
-    setPanel(panel === name ? null : name);
+  const [menu, setMenu] = useState(null);
+  const historyButton = useRef(null);
+  const modeButton = useRef(null);
+
+  const width = (scientific ? SCIENTIFIC_WIDTH : BASIC_WIDTH) + (showHistory ? HISTORY_WIDTH : 0);
+  useLayoutEffect(() => { onResize?.({ width }); }, [width, onResize]);
+
+  const closeMenu = useCallback(() => {
+    // The Mode button closes the menu with its own click.
+    if (!window.event?.composedPath?.().includes(modeButton.current)) setMenu(null);
+  }, []);
+  function toggleMenu() {
+    modeButton.current.focus();
+    if (menu) return setMenu(null);
+    const { left, bottom } = modeButton.current.getBoundingClientRect();
+    setMenu({
+      x: left - 5,
+      y: bottom + 3,
+      items: MODES.map(([name, icon]) => ({
+        label: (
+          <span className="calculator__mode">
+            <span className="calculator__check">
+              {scientific === (name === "Scientific") && <FiCheck role="img" aria-label="Selected" />}
+            </span>
+            {icon}
+            <span>{name}</span>
+          </span>
+        ),
+        action: () => {
+          setScientific(name === "Scientific");
+          modeButton.current.focus();
+        },
+      })),
+    });
   }
 
-  useLayoutEffect(() => {
-    if (!panel) return;
-    if (!isActive) {
-      setPanel(null);
-      return;
-    }
-    const box = popover.current;
-    (box.querySelector("button:enabled") || box).focus();
-    const outside = event => {
-      if (!box.contains(event.target) && !trigger.current.contains(event.target)) setPanel(null);
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("focusin", outside);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("focusin", outside);
-    };
-  }, [panel, isActive]);
-
-  const record = useCallback((expression, value) => {
-    setHistory(expression);
-    setDisplay(String(value));
-    setWaitingForOperand(true);
-    if (Number.isFinite(value)) {
-      setResults(items => [{ expression, value }, ...items].slice(0, 50));
-    }
+  const clearHistory = useCallback(() => {
+    dispatch("forget");
+    historyButton.current.focus();
   }, []);
-
-  const inputDigit = useCallback((digit) => {
-    if (waitingForOperand) {
-      setDisplay(String(digit));
-      setWaitingForOperand(false);
-    } else {
-      setDisplay(display === '0' ? String(digit) : display === '-0' ? '-' + digit : display + digit);
-    }
-  }, [display, waitingForOperand]);
-
-  const inputDecimal = useCallback(() => {
-    if (waitingForOperand) {
-      setDisplay('0.');
-      setWaitingForOperand(false);
-    } else if (!display.includes('.')) {
-      setDisplay(display + '.');
-    }
-  }, [display, waitingForOperand]);
-
-  const clear = useCallback(() => {
-    setDisplay('0');
-    setPreviousValue(null);
-    setOperation(null);
-    setWaitingForOperand(false);
-    setHistory('');
-  }, []);
-
-  const toggleSign = useCallback(() => {
-    if (!Number.isFinite(Number(display))) return;
-    setDisplay(display.startsWith("-") ? display.slice(1) : "-" + display);
-  }, [display]);
-
-  const inputPercent = useCallback(() => {
-    const value = parseFloat(display);
-    setDisplay(String(value / 100));
-  }, [display]);
-
-  const performOperation = useCallback((nextOperation) => {
-    const inputValue = parseFloat(display);
-
-    if (previousValue === null) {
-      setPreviousValue(inputValue);
-      setHistory(`${formatEntry(display)} ${nextOperation}`);
-    } else if (operation) {
-      const currentValue = previousValue || 0;
-      let result;
-
-      switch (operation) {
-        case '+': result = currentValue + inputValue; break;
-        case '-': result = currentValue - inputValue; break;
-        case '×': result = currentValue * inputValue; break;
-        case '÷': result = currentValue / inputValue; break;
-        default: result = inputValue;
-      }
-
-      setDisplay(String(result));
-      setPreviousValue(result);
-      setHistory(`${numberFormat.format(result)} ${nextOperation}`);
-    }
-
-    setWaitingForOperand(true);
-    setOperation(nextOperation);
-  }, [display, previousValue, operation]);
-
-  const calculate = useCallback(() => {
-    if (!operation || previousValue === null) return;
-
-    const inputValue = parseFloat(display);
-    let result;
-
-    switch (operation) {
-      case '+': result = previousValue + inputValue; break;
-      case '-': result = previousValue - inputValue; break;
-      case '×': result = previousValue * inputValue; break;
-      case '÷': result = previousValue / inputValue; break;
-      default: result = inputValue;
-    }
-
-    record(`${numberFormat.format(previousValue)} ${operation} ${formatEntry(display)} =`, result);
-    setPreviousValue(null);
-    setOperation(null);
-  }, [display, previousValue, operation, record]);
 
   const deleteTimer = useRef();
   const cancelDelete = useCallback(() => window.clearTimeout(deleteTimer.current), []);
+  const holdDelete = useCallback(event => {
+    if (event.button === 0 && event.isPrimary) deleteTimer.current = window.setTimeout(() => dispatch("allClear"), 500);
+  }, []);
   useLayoutEffect(() => {
     window.addEventListener("blur", cancelDelete);
     window.addEventListener("between-us:lock", cancelDelete);
@@ -186,24 +227,6 @@ export function CalculatorContent({ onClose, onMinimize }) {
       window.removeEventListener("between-us:lock", cancelDelete);
     };
   }, [isActive, cancelDelete]);
-
-  const backspace = useCallback(() => {
-    if (!Number.isFinite(Number(display))) return clear();
-    setWaitingForOperand(false);
-    if (waitingForOperand) {
-      setHistory("");
-      if (operation) {
-        setPreviousValue(null);
-        setOperation(null);
-        return;
-      }
-    }
-    if (display.length > 1 && display.slice(0, -1) !== '-') {
-      setDisplay(display.slice(0, -1));
-    } else {
-      setDisplay('0');
-    }
-  }, [display, clear, waitingForOperand, operation]);
 
   useLayoutEffect(() => {
     if (!isActive) return;
@@ -215,27 +238,47 @@ export function CalculatorContent({ onClose, onMinimize }) {
       if (target.closest("input, textarea, select, [contenteditable], [role=dialog], [role=menu]")) return;
       if (key === "Enter" && target.closest("button")) return;
 
-      if (/^[0-9]$/.test(key)) inputDigit(Number(key));
-      else if (key === "." || key === ",") inputDecimal();
-      else if (key === "Enter" || key === "=") calculate();
-      else if (key === "Escape") clear();
-      else if (key === "Backspace" || key === "Delete") backspace();
-      else if (key === "+" || key === "-") performOperation(key);
-      else if (key === "*") performOperation("×");
-      else if (key === "/") performOperation("÷");
+      if (key === "Escape" && target.closest(".calculator__sidebar")) historyButton.current.focus();
+      else if (/^[0-9.=+\-%()]$/.test(key)) dispatch(key);
+      else if (Object.hasOwn(TYPED_KEYS, key)) dispatch(TYPED_KEYS[key]);
       else return;
       event.preventDefault();
     };
     owner.addEventListener("keydown", handleKeyDown);
     return () => owner.removeEventListener("keydown", handleKeyDown);
-  }, [isActive, inputDigit, inputDecimal, calculate, clear, backspace, performOperation]);
+  }, [isActive]);
 
-  const formattedDisplay = display === "NaN" ? "Error" : waitingForOperand ? numberFormat.format(display) : formatEntry(display);
+  const { expression, value } = display(state, format);
+
+  function renderKey(name, column) {
+    const props = { name, className: keyClass(name, column), onPress: dispatch };
+    if (name === "clear") {
+      const label = clearLabel(state);
+      return <CalculatorButton key={name} {...props} label={label} ariaLabel={label === "AC" ? "All Clear" : "Clear"} />;
+    }
+    if (name === "Rad") {
+      return <CalculatorButton key={name} {...props} label={state.radians ? "Deg" : "Rad"} ariaLabel={state.radians ? "Degrees" : "Radians"} />;
+    }
+    if (name === "delete") {
+      Object.assign(props, {
+        title: "Delete last digit or operation. Hold to clear all.",
+        onPointerDown: holdDelete,
+        onPointerUp: cancelDelete, onPointerLeave: cancelDelete, onPointerCancel: cancelDelete,
+      });
+    }
+    if (name === "2nd") props["aria-pressed"] = state.second;
+    const [label, ariaLabel] = KEYS[(state.second && SECOND[name]) || name];
+    const active = name === "2nd" ? state.second : name === "mr" && state.memory !== null;
+    return <CalculatorButton key={name} {...props} label={label} ariaLabel={ariaLabel} active={active} />;
+  }
 
   return (
-    <div className="calculator" ref={calculator}>
-      <div 
-        className="calculator__header" 
+    <div
+      className={`calculator ${scientific ? "calculator--scientific" : ""} ${showHistory ? "calculator--history" : ""}`}
+      ref={calculator}
+    >
+      <div
+        className="calculator__header"
         onPointerDown={(e) => !e.target.closest('button') && onTitlePointerDown?.(e)}
       >
         <div className="calculator-traffic-lights">
@@ -243,86 +286,28 @@ export function CalculatorContent({ onClose, onMinimize }) {
           <button aria-label="Minimize Calculator" className="traffic-light traffic-light--minimize" onClick={onMinimize} type="button" />
           <button aria-label="Zoom Calculator" className="traffic-light traffic-light--disabled" disabled type="button" />
         </div>
-        <button className="calculator__tool" aria-label="History" aria-expanded={panel === "history"}
-          onClick={event => togglePanel(event, "history")}><svg width="20" height="18" viewBox="0 0 20 18" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-            <rect x="1" y="2" width="18" height="14" rx="2.5" />
-            <path d="M7 2v14M3.5 5h1M3.5 7.5h1M3.5 10h1" />
+        <button ref={historyButton} className="calculator__tool" aria-label="History" aria-expanded={showHistory}
+          onClick={() => setShowHistory(!showHistory)} type="button"><svg width="20" height="16" viewBox="0 0 20 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+            <rect x="1.1" y="1.1" width="17.8" height="13.8" rx="2.6" />
+            <path d="M7.4 1.1v13.8" /><path strokeWidth="1" d="M3.2 4.3h1.8M3.2 6.5h1.8M3.2 8.7h1.8" />
           </svg></button>
-        <button className="calculator__tool" aria-label="Calculator Mode" aria-expanded={panel === "mode"}
-          onClick={event => togglePanel(event, "mode")}><BsCalculator size={18} /></button>
+        {/* Safari moves focus to the window on mouse down, which would close the menu before the click. */}
+        <button ref={modeButton} className="calculator__tool" aria-label="Calculator Mode" aria-haspopup="menu" aria-expanded={Boolean(menu)}
+          onMouseDown={event => event.preventDefault()} onClick={toggleMenu} type="button"><svg width="12" height="17" viewBox="0 0 12 17" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+            <path d="M2 0h8a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2ZM2.3 1.5a.8.8 0 0 0-.8.8v2.4a.8.8 0 0 0 .8.8h7.4a.8.8 0 0 0 .8-.8V2.3a.8.8 0 0 0-.8-.8Z" />
+            <path className="calculator__dots" d="M2.7 8.1v0M6 8.1v0M9.3 8.1v0M2.7 11.3v0M6 11.3v0M9.3 11.3v0M2.7 14.4v0M6 14.4v0M9.3 14.4v0" />
+          </svg></button>
       </div>
-      {panel && (
-        <div ref={popover} role="dialog" tabIndex={-1} className="calculator__popover"
-          aria-label={panel === "mode" ? "Calculator Mode" : "History"}
-          onKeyDown={event => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              dismiss();
-            }
-          }}>
-          {panel === "mode" ? ["Basic", "Scientific"].map(name => (
-            <button key={name} aria-pressed={scientific === (name === "Scientific")}
-              onClick={() => { setScientific(name === "Scientific"); dismiss(); }}>
-              {name}{scientific === (name === "Scientific") && <FiCheck />}
-            </button>
-          )) : <>
-            <strong>History</strong>
-            {!results.length && <p>No calculations yet</p>}
-            {results.map(({ expression, value }, index) => (
-              <button key={index} onClick={() => {
-                clear();
-                setDisplay(String(value));
-                setWaitingForOperand(true);
-                dismiss();
-              }}>{expression} {numberFormat.format(value)}</button>
-            ))}
-            {results.length > 0 && <button onClick={() => { setResults([]); dismiss(); }}>Clear History</button>}
-          </>}
+      {menu && <ContextMenu {...menu} onClose={closeMenu} />}
+      {showHistory && <HistoryPanel history={state.history} onRecall={dispatch} onClear={clearHistory} />}
+
+      <div className="calculator__main">
+        <Line className="calculator__history" size={22} parts={expression} />
+        <Line className="calculator__value" size={31} parts={value} aria-live="polite" />
+        {scientific && state.radians && <div className="calculator__angle">Rad</div>}
+        <div className="calculator__buttons">
+          {ROWS.flatMap(row => row.map((name, column) => (scientific || column > 5) && renderKey(name, column)))}
         </div>
-      )}
-
-      <div className="calculator__display">
-        <div className="calculator__history">{history}</div>
-        <div className="calculator__value" aria-live="polite" style={{ fontSize: Math.max(14, Math.min(scientific ? 24 : 31, 300 / formattedDisplay.length)) }}>{formattedDisplay}</div>
-      </div>
-
-      {scientific && <div className="calculator__functions">
-        {functions.map(([name, apply]) => (
-          <button key={name} onClick={() => {
-            const value = apply(Number(display));
-            const operand = formatEntry(display);
-            const expression = name.includes("x") ? name.replace("x", `(${operand})`) : `${name}(${operand})`;
-            record(`${expression} =`, value);
-          }}>{name}</button>
-        ))}
-      </div>}
-      <div className="calculator__buttons">
-        <CalculatorButton label={<FiDelete size={22} />} ariaLabel="Delete" onClick={backspace}
-          title="Delete last digit or operation. Hold to clear all."
-          onPointerDown={event => {
-            if (event.button === 0 && event.isPrimary) deleteTimer.current = window.setTimeout(clear, 500);
-          }}
-          onPointerUp={cancelDelete} onPointerLeave={cancelDelete} onPointerCancel={cancelDelete} className="calc__btn--function" />
-        <CalculatorButton label={display === "0" ? "AC" : "C"} onClick={clear} className="calc__btn--function" />
-        <CalculatorButton label="%" onClick={inputPercent} className="calc__btn--function" />
-        <CalculatorButton label="÷" onClick={() => performOperation('÷')} className="calc__btn--operator" active={operation === '÷'} />
-        <CalculatorButton label="7" onClick={() => inputDigit(7)} />
-        <CalculatorButton label="8" onClick={() => inputDigit(8)} />
-        <CalculatorButton label="9" onClick={() => inputDigit(9)} />
-        <CalculatorButton label="×" onClick={() => performOperation('×')} className="calc__btn--operator" active={operation === '×'} />
-        <CalculatorButton label="4" onClick={() => inputDigit(4)} />
-        <CalculatorButton label="5" onClick={() => inputDigit(5)} />
-        <CalculatorButton label="6" onClick={() => inputDigit(6)} />
-        <CalculatorButton label="−" onClick={() => performOperation('-')} className="calc__btn--operator" active={operation === '-'} />
-        <CalculatorButton label="1" onClick={() => inputDigit(1)} />
-        <CalculatorButton label="2" onClick={() => inputDigit(2)} />
-        <CalculatorButton label="3" onClick={() => inputDigit(3)} />
-        <CalculatorButton label="+" onClick={() => performOperation('+')} className="calc__btn--operator" active={operation === '+'} />
-        <CalculatorButton label={<><sup>+</sup>/<sub>−</sub></>} ariaLabel="+/−" onClick={toggleSign} />
-        <CalculatorButton label="0" onClick={() => inputDigit(0)} />
-        <CalculatorButton label={decimal} onClick={inputDecimal} />
-        <CalculatorButton label="=" onClick={calculate} className="calc__btn--operator" />
       </div>
     </div>
   );

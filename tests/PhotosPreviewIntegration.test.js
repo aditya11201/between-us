@@ -18,7 +18,7 @@ let createRoot;
 let AppWindow;
 let WindowContext;
 let PhotoCard;
-let PhotoSection;
+let PhotoGrid;
 let PhotoPreviewContent;
 let PhotosContent;
 let PhotosLibrary;
@@ -48,8 +48,8 @@ before(async () => {
   ({ PhotoCard } = await vite.ssrLoadModule(
     "/src/features/photos/PhotoCard.jsx",
   ));
-  ({ PhotoSection } = await vite.ssrLoadModule(
-    "/src/features/photos/PhotoSection.jsx",
+  ({ PhotoGrid } = await vite.ssrLoadModule(
+    "/src/features/photos/PhotoGrid.jsx",
   ));
   ({ PhotosContent, PhotosLibrary } = await vite.ssrLoadModule(
     "/src/features/photos/PhotosContent.jsx",
@@ -163,16 +163,18 @@ test("keeps modified-click selection while opening the complete photo on double-
     name: "double-click-fixture.webp",
     url: "/between-us/assets/double-click-fixture.webp",
   };
-  const section = { id: "favorites", label: "Favorites", photos: [photo] };
+  const photos = [photo];
   const selectedPhotoIds = new Set();
   const openAppCalls = [];
   const { container, root } = createMountedRoot();
 
   const renderSection = () => root.render(
-    React.createElement(PhotoSection, {
-      section,
-      selectedPhotoIds: new Set(selectedPhotoIds),
-      onTogglePhoto: (photoId, additive) => {
+    React.createElement(PhotoGrid, {
+      label: "Favorites",
+      photos,
+      columns: 5,
+      selectedIds: new Set(selectedPhotoIds),
+      onToggle: (photoId, additive) => {
         if (additive) {
           if (selectedPhotoIds.has(photoId)) selectedPhotoIds.delete(photoId);
           else selectedPhotoIds.add(photoId);
@@ -181,7 +183,7 @@ test("keeps modified-click selection while opening the complete photo on double-
           selectedPhotoIds.add(photoId);
         }
       },
-      onDoubleClickPhoto: (photo) => openAppCalls.push([`preview:${photo.id}`, "Preview", photo]),
+      onOpen: (photo) => openAppCalls.push([`preview:${photo.id}`, "Preview", photo]),
     }),
   );
 
@@ -653,11 +655,11 @@ test("Preview keyboard shortcuts update zoom, rotation, and metadata visibility"
 
   assert.equal(
     rendered.container.querySelector(".photos-preview__zoom-value").textContent,
-    "125%",
+    "150%",
   );
   assert.equal(
     rendered.container.querySelector(".photos-preview__image").style.transform,
-    "rotate(90deg) scale(1.25)",
+    "rotate(90deg) scale(1.5)",
   );
   assert.equal(
     rendered.container.querySelector('[aria-label="Fit to window"]').getAttribute(
@@ -894,6 +896,222 @@ test("Fit to window keeps a rotated image inside the available stage", async () 
   await unmountRendered(rendered);
 });
 
+// The stage centre is at (440, 290). The 1200 x 800 image is drawn at 600 x 400,
+// so at zoom Z the pan limits are 300 * (Z - 1) and 200 * (Z - 1).
+async function renderMeasuredPreview() {
+  const rendered = await renderPreview(
+    { id: "favorites/lake.webp", name: "lake.webp", url: "/between-us/assets/lake.webp" },
+    { ...createWindowControls(), isActive: true },
+  );
+  const image = rendered.container.querySelector(".photos-preview__image");
+  const stage = rendered.container.querySelector(".photos-preview__stage");
+  const captured = new Set();
+  stage.getBoundingClientRect = () => ({ left: 100, top: 50, width: 680, height: 480 });
+  Object.defineProperties(stage, {
+    clientWidth: { configurable: true, value: 600 },
+    clientHeight: { configurable: true, value: 400 },
+  });
+  Object.defineProperties(image, {
+    clientWidth: { configurable: true, value: 600 },
+    clientHeight: { configurable: true, value: 400 },
+    naturalWidth: { configurable: true, value: 1200 },
+    naturalHeight: { configurable: true, value: 800 },
+    setPointerCapture: { value: id => captured.add(id) },
+    hasPointerCapture: { value: id => captured.has(id) },
+  });
+  await act(async () => dom.dispatch(image, "load"));
+
+  const send = async (type, init, extra) => {
+    const event = new browserWindow.MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+    for (const [key, value] of Object.entries(extra)) Object.defineProperty(event, key, { value });
+    await act(async () => image.dispatchEvent(event));
+    return event;
+  };
+  return {
+    ...rendered,
+    image,
+    press: label => act(async () => rendered.container.querySelector(`[aria-label="${label}"]`).click()),
+    pinch: (factor, clientX, clientY) =>
+      send("wheel", { ctrlKey: true, clientX, clientY }, { deltaX: 0, deltaY: -100 * Math.log(factor) }),
+    scroll: (deltaX, deltaY) => send("wheel", {}, { deltaX, deltaY }),
+    gesture: (type, scale, clientX, clientY) => send(type, { clientX, clientY }, { scale }),
+    zoomText: () => rendered.container.querySelector(".photos-preview__zoom-value").textContent,
+  };
+}
+
+function assertPlacement(image, zoom, x, y) {
+  const scale = Number(image.style.transform.match(/scale\((.+)\)/)[1]);
+  const offset = image.style.translate.split(" ").map(Number.parseFloat);
+  const actual = [scale, offset[0], offset[1] ?? 0];
+  [zoom, x, y].forEach((expected, index) => assert.ok(
+    Math.abs(actual[index] - expected) < 1e-6,
+    `zoom, x, y are ${actual} instead of ${[zoom, x, y]}`,
+  ));
+}
+
+test("Preview pinch keeps the image point under the pointer", async () => {
+  // (540, 340) is 100 right of and 50 below the centre. Doubling pushes the
+  // centre the same distance the other way, so the point stays put.
+  const wheel = await renderMeasuredPreview();
+  const event = await wheel.pinch(2, 540, 340);
+  assert.equal(event.defaultPrevented, true);
+  assertPlacement(wheel.image, 2, -100, -50);
+  assert.equal(wheel.image.style.transition, "none");
+
+  const webkit = await renderMeasuredPreview();
+  await webkit.gesture("gesturestart", 1, 540, 340);
+  await webkit.gesture("gesturechange", 1.5, 540, 340);
+  await webkit.gesture("gesturechange", 2, 540, 340);
+  await webkit.gesture("gestureend", 2, 540, 340);
+  assertPlacement(webkit.image, 2, -100, -50);
+});
+
+test("Preview toolbar zoom uses the centre after a pinch at the 400% limit", async () => {
+  const preview = await renderMeasuredPreview();
+  await preview.pinch(10, 440, 290);
+  await preview.pinch(2, 640, 390);
+  assertPlacement(preview.image, 4, 0, 0);
+
+  await preview.press("Zoom out");
+  assertPlacement(preview.image, 3, 0, 0);
+  assert.notEqual(preview.image.style.transition, "none");
+});
+
+test("Preview scroll pans to the image edge and zooming out leaves no gap", async () => {
+  const preview = await renderMeasuredPreview();
+  assert.equal((await preview.scroll(30, 20)).defaultPrevented, false);
+  assertPlacement(preview.image, 1, 0, 0);
+  assert.equal(preview.image.dataset.pannable, "false");
+
+  await preview.pinch(2, 440, 290);
+  assert.equal(preview.image.dataset.pannable, "true");
+  assert.equal((await preview.scroll(30, 20)).defaultPrevented, true);
+  assertPlacement(preview.image, 2, -30, -20);
+  await preview.scroll(6000, 6000);
+  assertPlacement(preview.image, 2, -300, -200);
+
+  await preview.press("Zoom out");
+  assertPlacement(preview.image, 1.5, -150, -100);
+});
+
+test("Preview rotation turns the offset with the image and stays inside it", async () => {
+  const preview = await renderMeasuredPreview();
+  await preview.pinch(2, 440, 290);
+  await preview.scroll(6000, 6000);
+  await preview.press("Rotate Clockwise");
+
+  // (-300, -200) turns to (200, -300). The turned image is 800 wide, so x stops at 100.
+  assert.match(preview.image.style.transform, /^rotate\(90deg\)/);
+  assertPlacement(preview.image, 2, 100, -300);
+  assert.notEqual(preview.image.style.transition, "none");
+});
+
+test("Preview pinch finds its point again once a letterboxed image fills the view", async () => {
+  const pinches = [
+    (preview, scale) => preview.gesture("gesturechange", scale, 440, 320),
+    (preview, scale, previous) => preview.pinch(scale / previous, 440, 320),
+  ];
+  for (const pinch of pinches) {
+    const preview = await renderMeasuredPreview();
+    // Drawn at 600 x 200, so the 400px high view leaves no vertical room before 200%.
+    Object.defineProperty(preview.image, "naturalHeight", { configurable: true, value: 400 });
+    await act(async () => dom.dispatch(preview.image, "load"));
+    await preview.gesture("gesturestart", 1, 440, 320);
+    if (pinch === pinches[1]) await preview.gesture("gestureend", 1, 440, 320);
+
+    await pinch(preview, 1.5, 1);
+    assertPlacement(preview.image, 1.5, 0, 0);
+    await pinch(preview, 3, 1.5);
+    // The pointer is 30 below the centre. Three times the size pushes the centre up by 60.
+    assertPlacement(preview.image, 3, 0, -60);
+  }
+});
+
+test("Preview pans until the image edge meets the edge of the padded stage", async () => {
+  const preview = await renderMeasuredPreview();
+  Object.defineProperties(preview.image.parentElement, {
+    clientWidth: { configurable: true, value: 680 },
+    clientHeight: { configurable: true, value: 480 },
+  });
+  await act(async () => dom.dispatch(preview.image, "load"));
+  await preview.pinch(2, 440, 290);
+  await preview.scroll(6000, 6000);
+  // Drawn at 1200 x 800 in a 680 x 480 stage.
+  assertPlacement(preview.image, 2, -260, -160);
+});
+
+test("Preview drags a rotated image that overflows at 100%", async () => {
+  const preview = await renderMeasuredPreview();
+  await preview.press("Zoom in");
+  await preview.press("Rotate Clockwise");
+  await preview.press("Actual Size");
+  await act(async () => {
+    preview.image.dispatchEvent(pointerEvent("pointerdown", 440, 290));
+    preview.image.dispatchEvent(pointerEvent("pointermove", 480, 350));
+  });
+  assertPlacement(preview.image, 1, 0, 60);
+  await act(async () => preview.image.dispatchEvent(pointerEvent("pointermove", 480, 900)));
+  assertPlacement(preview.image, 1, 0, 100);
+});
+
+test("Preview zoom and pan in one window leave the other window alone", async () => {
+  const first = await renderMeasuredPreview();
+  const second = await renderMeasuredPreview();
+  await first.pinch(3, 540, 340);
+  const { transform, translate } = first.image.style;
+
+  await second.pinch(2, 440, 290);
+  await second.scroll(50, 40);
+  assertPlacement(second.image, 2, -50, -40);
+  assert.equal(first.image.style.transform, transform);
+  assert.equal(first.image.style.translate, translate);
+});
+
+test("Preview Actual Size returns to 100% and a centred image", async () => {
+  const preview = await renderMeasuredPreview();
+  await preview.pinch(3, 540, 340);
+  await preview.scroll(-6000, 6000);
+  await preview.press("Actual Size");
+
+  assert.equal(preview.zoomText(), "100%");
+  assertPlacement(preview.image, 1, 0, 0);
+});
+
+test("Preview keeps its centre when the window resizes, without easing", async () => {
+  const observers = [];
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target) { this.target = target; observers.push(this); }
+    disconnect() { this.target = null; }
+  };
+  try {
+    const preview = await renderMeasuredPreview();
+    const resize = () => act(async () => observers
+      .filter(({ target }) => target === preview.image).forEach(observer => observer.callback()));
+    await preview.pinch(3, 440, 290);
+    await preview.scroll(300, 200);
+    await preview.press("Zoom out");
+    assertPlacement(preview.image, 2, -200, -400 / 3);
+
+    // The first callback reports the size that is already known.
+    await resize();
+    assert.notEqual(preview.image.style.transition, "none");
+
+    for (const el of [preview.image, preview.image.parentElement]) {
+      Object.defineProperties(el, {
+        clientWidth: { configurable: true, value: 300 },
+        clientHeight: { configurable: true, value: 200 },
+      });
+    }
+    await resize();
+    assertPlacement(preview.image, 2, -100, -200 / 3);
+    assert.equal(preview.image.style.transition, "none");
+  } finally {
+    for (const { root, container } of mountedRoots.splice(0)) await unmountMount(act, { root, container });
+    delete globalThis.ResizeObserver;
+  }
+});
+
 test("Photos Sass exposes preview control sizing and focus styles", () => {
   const previewRule = findStyleRule(".photos-preview");
   const titlebarRule = findStyleRule(".photos-preview__titlebar");
@@ -1063,10 +1281,9 @@ test(`Photos pointer drag keeps the full ${width}px window inside a smaller desk
 });
 }
 
-test("Photos selects a range from the last anchor and navigates the displayed timeline", async () => {
+test("Photos selects a range from the last anchor and navigates the displayed photos", async () => {
   const { container, root } = createMountedRoot();
   await act(async () => root.render(React.createElement(PhotosLibrary, { library })));
-  await act(async () => container.querySelectorAll(".photos-segment")[1].click());
   const cards = [...container.querySelectorAll(".photos-card")];
   const click = (index, options = {}) => act(async () => {
     cards[index].dispatchEvent(new browserWindow.MouseEvent("click", { bubbles: true, ...options }));
@@ -1093,6 +1310,8 @@ test("filmstrip selects the current photo and Escape stops the slideshow before 
   await act(async () => root.render(React.createElement(PhotosLibrary, { library })));
   const cards = container.querySelectorAll(".photos-card");
   await act(async () => cards[0].dispatchEvent(new browserWindow.MouseEvent("dblclick", { bubbles: true })));
+  await act(async () => container.querySelector('[aria-label="More"]').click());
+  await act(async () => [...container.querySelectorAll(".context-menu button")].find(item => item.textContent === "Show Thumbnails").click());
   const strip = container.querySelectorAll(".photos-filmstrip button");
   assert.equal(strip.length, cards.length);
   await act(async () => strip[1].click());

@@ -1,7 +1,12 @@
 import { useContext, useLayoutEffect, useRef } from "react";
 import { WindowContext } from "@/windows/AppWindow/AppWindow";
 
-export function MediaVideo({ item, ...props }) {
+// Safari paints no picture of a video before its first seek.
+export function showFirstFrame({ currentTarget: video }) {
+  if (!video.currentTime) video.currentTime = 0.001;
+}
+
+export function MediaVideo({ item, onLoadedMetadata, ...props }) {
   const ref = useRef(null);
   const { isActive } = useContext(WindowContext);
   useLayoutEffect(() => {
@@ -20,5 +25,6 @@ export function MediaVideo({ item, ...props }) {
     };
   }, [isActive]);
   return <video ref={ref} aria-label={item.name} src={item.url} {...props}
+    onLoadedMetadata={event => { showFirstFrame(event); onLoadedMetadata?.(event); }}
     controls playsInline preload="metadata" style={{ width: "100%", height: "100%" }} />;
 }

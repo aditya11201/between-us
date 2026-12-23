@@ -40,6 +40,17 @@ test("prefers EXIF capture time over Drive creation time", () => {
   assert.equal(photo.takenAt, "2024-02-01T00:00:00.000Z");
 });
 
+test("keeps the capture time as a camera writes it, and the upload time beside it", () => {
+  const file = { id: "A", name: "sample-01.jpg", mimeType: "image/jpeg", createdTime: "2026-06-01T00:00:00.000Z" };
+  const [exif] = mapDriveFiles([{ ...file, imageMediaMetadata: { time: "2026:05:14 10:20:30" } }], "root", "Drive Photos");
+  assert.equal(exif.takenAt, "2026-05-14T10:20:30.000Z");
+  assert.equal(exif.capturedAt, "2026-05-14T10:20:30.000Z");
+  assert.equal(exif.uploadedAt, "2026-06-01T00:00:00.000Z");
+  const [broken] = mapDriveFiles([{ ...file, imageMediaMetadata: { time: "0000:00:00 00:00:00" } }], "root", "Drive Photos");
+  assert.equal(broken.capturedAt, null);
+  assert.equal(broken.takenAt, "2026-06-01T00:00:00.000Z");
+});
+
 test("falls back to Drive creation time when EXIF capture time is missing", () => {
   const [photo] = mapDriveFiles(
     [{

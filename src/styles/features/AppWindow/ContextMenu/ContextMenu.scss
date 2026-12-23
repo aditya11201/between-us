@@ -71,6 +71,19 @@
     color: var(--panel-secondary);
   }
 
+  // The label stays the first child, because typing a letter searches there.
+  &__check {
+    order: -1;
+    width: 12px;
+    height: 12px;
+    margin: 0 5px 0 -5px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   &__divider {
     height: 1px;
     background: var(--panel-ink);

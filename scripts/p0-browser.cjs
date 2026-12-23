@@ -78,8 +78,9 @@ async function check(page) {
   console.log("PASS keyboard isolation, menu, next focus, Notes");
 
   await open("Music");
-  await click('[aria-label="Mute"]');
-  await click('[aria-label="Play"]');
+  await click('.music-player button[aria-label="Volume"]');
+  await click('.music-player [aria-label="Mute"]');
+  await click('.music-player [aria-label="Play"]');
   await page.waitForFunction(() => document.querySelector("audio:not([loop])").currentTime > 0);
   const time = () => find("audio:not([loop])").evaluate(audio => audio.currentTime);
   const start = await time();
@@ -89,8 +90,12 @@ async function check(page) {
   await cards.first().click();
   await cards.nth(1).click({ modifiers: ["Meta"] });
   assert.equal(await find(".photos-card--selected").count(), 2);
+  const openInPreview = async () => {
+    await click('.photos-app [aria-label="More"]');
+    await page.getByRole("menuitem", { name: "Open in Preview", exact: true }).click();
+  };
   await cards.first().dblclick();
-  await click('[aria-label="Open in Preview"]');
+  await openInPreview();
   await find(".photos-preview").waitFor();
   const first = await active.getAttribute("data-window-id");
   const beforeZoom = await active.locator(".photos-preview__zoom-value").innerText();
@@ -102,7 +107,7 @@ async function check(page) {
   await assertActive("photos");
   await click('[aria-label="Back to grid"]');
   await cards.nth(1).dblclick();
-  await click('[aria-label="Open in Preview"]');
+  await openInPreview();
   await active.locator(".photos-preview").waitFor();
   assert.notEqual(await active.getAttribute("data-window-id"), first);
   await menu("Window", /Preview .*Minimized/);

@@ -6,7 +6,7 @@ function place(origin, size, limit) {
   return Math.max(6, Math.min(start, limit - size - 6));
 }
 
-export const ContextMenu = memo(function ContextMenu({ x, y, items, onClose }) {
+export const ContextMenu = memo(function ContextMenu({ x, y, above = false, items, onClose, className = '' }) {
   const menuRef = useRef(null);
   const previousFocus = useRef(null);
   const search = useRef({ prefix: '', time: 0 });
@@ -14,14 +14,14 @@ export const ContextMenu = memo(function ContextMenu({ x, y, items, onClose }) {
   useLayoutEffect(() => {
     const menu = menuRef.current;
     const left = place(x, menu.offsetWidth, window.innerWidth);
-    const top = place(y, menu.offsetHeight, window.innerHeight);
+    const top = above ? Math.max(6, y - menu.offsetHeight) : place(y, menu.offsetHeight, window.innerHeight);
     menu.style.left = left + 'px';
     menu.style.top = top + 'px';
     menu.style.transformOrigin = (x - left) + 'px ' + (y - top) + 'px';
     if (!menu.contains(document.activeElement)) previousFocus.current = document.activeElement;
     (menu.querySelector('button:not(:disabled)') ?? menu).focus({ preventScroll: true });
     search.current = { prefix: '', time: 0 };
-  }, [x, y, items]);
+  }, [x, y, above, items]);
 
   useLayoutEffect(() => {
     function outside(event) {
@@ -70,7 +70,7 @@ export const ContextMenu = memo(function ContextMenu({ x, y, items, onClose }) {
   const menu = (
     <div
       ref={menuRef} role="menu" tabIndex={-1} onKeyDown={handleKey}
-      className="context-menu"
+      className={`context-menu ${className}`}
       onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
     >
       {items.map((item, index) => {
@@ -78,7 +78,8 @@ export const ContextMenu = memo(function ContextMenu({ x, y, items, onClose }) {
           return <div role="separator" key={index} className="context-menu__divider" />;
         }
         return (
-          <button type="button" role="menuitem" disabled={item.disabled} tabIndex={-1}
+          <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={item.checked} disabled={item.disabled} tabIndex={-1}
             key={index}
             className={`context-menu__item ${item.disabled ? 'context-menu__item--disabled' : ''}`}
             onPointerMove={event => {
@@ -89,6 +90,11 @@ export const ContextMenu = memo(function ContextMenu({ x, y, items, onClose }) {
             onClick={() => { item.action?.(); onClose(); }}
           >
             <span className="context-menu__label">{item.label}</span>
+            {item.checked !== undefined && (
+              <svg className="context-menu__check" viewBox="0 0 12 12" aria-hidden="true">
+                {item.checked && <path d="M1.8 6.6l3 3.6 5.4-8.4" />}
+              </svg>
+            )}
             {item.shortcut && <span className="context-menu__shortcut">{item.shortcut}</span>}
             {item.submenu && (
               <svg className="context-menu__arrow" viewBox="0 0 16 16" fill="currentColor">

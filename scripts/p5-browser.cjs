@@ -145,7 +145,8 @@ async function verify(page) {
   await pinch(find(".photos-detail__stage"), async () =>
     Number(await find(".photos-detail-zoom").inputValue()),
   );
-  await active.getByRole("button", { name: "Open in Preview", exact: true }).click();
+  await active.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Open in Preview", exact: true }).click();
   await pinch(find(".photos-preview__stage"), async () =>
     parseInt(await find(".photos-preview__zoom-value").innerText()),
   );

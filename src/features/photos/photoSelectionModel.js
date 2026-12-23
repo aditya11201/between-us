@@ -1,4 +1,4 @@
-import { matchesQuery } from "../../utils/search.js";
+import { isVideo, plural } from "./photosViewModel.js";
 
 export function updatePhotoSelection(selectedIds, photoId, additive) {
   const next = additive ? new Set(selectedIds) : new Set();
@@ -16,19 +16,16 @@ export function clearPhotoSelection() {
   return new Set();
 }
 
-export function filterPhotoSections(sections, query) {
-  if (!String(query ?? "").trim()) return sections;
-
-  return sections
-    .map((section) => ({
-      ...section,
-      photos: section.photos.filter((photo) => matchesQuery(photo.name, query)),
-    }))
-    .filter((section) => section.photos.length > 0);
+export function selectionText(photos) {
+  if (!photos.length) return "";
+  const videos = photos.filter(isVideo).length;
+  return `${plural(photos.length, videos === photos.length ? "Video" : videos ? "Item" : "Photo")} Selected`;
 }
 
-export function formatSelectionStatus(selectedCount, totalCount) {
-  return selectedCount > 0
-    ? `${selectedCount} photos selected`
-    : `${totalCount} photos`;
+// Degrees by photo id. A turn to the left is negative.
+export function rotateLeft(rotations, photoIds) {
+  const next = new Map(rotations);
+  // Adding 0 makes 0 from -0.
+  for (const id of photoIds) next.set(id, ((next.get(id) ?? 0) - 90) % 360 + 0);
+  return next;
 }

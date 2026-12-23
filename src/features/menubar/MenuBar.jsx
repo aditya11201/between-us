@@ -75,6 +75,9 @@ export const MenuBar = memo(function MenuBar({ isLocked, onLockScreen, onSearch,
     menus.Song = ["Find in Albums", "Songs", "Albums", "Artists", "Playing Next"];
     menus.Controls = [playLabel, "Next", "Previous"];
     menus.File = [...menus.File, "Quit Music"];
+    const [minimize, zoom, ...rest] = menus.Window;
+    menus.Window = [minimize, zoom,
+      activeWindow?.layout === "mini" ? "Switch from MiniPlayer" : "Switch to MiniPlayer", ...rest];
   }
   const leftItems = ["Apple", appName, ...Object.keys(menus)];
   const about = () => setShowAbout(true);

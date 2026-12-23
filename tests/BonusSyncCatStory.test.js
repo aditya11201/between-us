@@ -1162,7 +1162,8 @@ test("MusicContent sets volume to 0.4, unmutes, and starts at 0 on bonus-play-fr
 
   const audio = bridgeRef.getAudioElement();
   const slider = container.querySelector(".music-volume-slider");
-  const muteBtn = container.querySelector('button[aria-label="Mute"], button[aria-label="Unmute"]');
+  await dom.click(container.querySelector('button[aria-label="Volume"]'));
+  const muteBtn = container.querySelector('button[aria-label="Mute"]');
   assert.ok(audio);
   assert.ok(slider);
   assert.ok(muteBtn);

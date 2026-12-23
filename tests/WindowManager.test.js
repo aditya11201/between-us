@@ -275,7 +275,7 @@ test("public openApp centers and caps windows to the current viewport", async ()
         width: state.windows[0].width,
         height: state.windows[0].height,
       },
-      { x: 230, y: 99, width: 980, height: 650 },
+      { x: 120, y: 64, width: 1200, height: 720 },
     );
 
     await act(async () => currentManager.closeWindow("photos"));
